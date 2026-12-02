@@ -1,5 +1,7 @@
 # Strata Manager Server（无头 Web 面板）
 
+[文档目录](README.md) · [下载与体验](DOWNLOAD.md) · [镜像与代理](MIRRORS.md) · [English](SERVER.en.md)
+
 面向 **Ubuntu Server** 等无图形环境：常驻进程 + 浏览器管理面板，启停本机 Strata 推理服务、查看状态/日志、编辑推理参数。不依赖桌面 AppImage / Xvfb。
 
 ## 快速试用
@@ -14,6 +16,76 @@ cargo run -p strata-manager-server
 
 首次启动会在终端打印 **Bearer 令牌**，并写入 `$STRATA_MANAGER_DATA_DIR/server-token`（0600）。打开 `http://127.0.0.1:8787/` 粘贴令牌，或使用 `?token=` 一次。
 
+## 部署前置依赖（装完本体还要装的东⻄）
+
+上面的“快速试用”只覆盖源码开发路径。**从安装包部署到一台干净的租赁/云主机时，还需要补齐系统依赖**，否则 Manager 本体能起，但准备 Strata 运行环境、装 Python 依赖、下模型会在中途失败。
+
+### 1. 系统包（Ubuntu 22.04 / 24.04，实测环境为 24.04.4）
+
+```bash
+apt-get update
+apt-get install -y build-essential pkg-config curl git \
+  python3 python3-venv python3-pip libssl-dev
+```
+
+- `build-essential`、`pkg-config`：源码构建与 `rusqlite`（bundled SQLite）编译需要 C 编译器。
+- `python3` + `python3-venv`：Manager 为 Strata 建私有 `.venv` 并 `pip install -r requirements.txt`；缺 `venv` 模块时安装直接失败（Ubuntu 的 `python3-venv` 是分开的包）。
+- `git`、`curl`：运行时依赖检查与下载都会调用。
+- 桌面 AppImage/DEB 还需要 [Tauri 的 Linux 依赖](https://v2.tauri.app/start/prerequisites/)（`libwebkit2gtk-4.1-dev` 等）；Server 面板不需要。
+
+### 2. 从源码构建时的工具链
+
+需要 Node.js 22.13+、pnpm 11、Rust stable。国内机器建议一次性把三件事都指向镜像（详见 [镜像与代理](MIRRORS.md)）：
+
+```bash
+# Rust（本项目在租赁机上实测：rsproxy.cn 建连 0.074 s，装出 rustc 1.100.1）
+export RUSTUP_DIST_SERVER=https://rsproxy.cn
+export RUSTUP_UPDATE_ROOT=https://rsproxy.cn/rustup
+curl -sSf https://rsproxy.cn/rustup-init.sh | sh -s -- -y --profile minimal
+# pnpm
+npm config set registry https://registry.npmmirror.com
+# Manager 自身的 pip 调用（Manager 用 --isolated 跑 pip，不读 pip.conf）
+export STRATA_PIP_MIRROR=aliyun
+```
+
+### 3. GPU 驱动假设
+
+无头机器上 Manager 不做显示，只读驱动：
+
+- NVIDIA：需要驱动栈与 `/dev/nvidia*` 节点；有 `nvidia-smi` 时按它列卡。若镜像只带驱动库不带 CLI，Manager 会退回读 `/proc/driver/nvidia/gpus` 并只保留本容器真正拥有的卡。
+- AMD（Linux）：走 `/sys/class/drm` + `/sys/class/kfd`，同样只统计 `/dev/dri` 里存在的卡。
+- 只有 vGPU / 虚拟化直通、没有任何驱动时，面板会显示“未检测到 GPU”，此时只能按 CPU 推理规划。
+
+## 无头租赁机与容器：为什么硬件数字不一样
+
+容器和 cgroup 切片看到的是**宿主机的** `/proc/meminfo` 与 CPU 列表，但进程实际能用的是配额。Manager 现在按配额上报和调度。本项目在一台租赁 Pod（Ubuntu 24.04，Kubernetes）上的实测：
+
+| 项 | 系统报告 | 配额 / 实际可用 |
+| --- | --- | --- |
+| CPU | `nproc` = 64（Xeon E5-2683 v4） | `/sys/fs/cgroup/cpu.max = 800000 100000` → 8 核 |
+| 内存 | `/proc/meminfo` ≈ 251 GiB | `/sys/fs/cgroup/memory.max = 37580963840` → 35 GiB |
+| GPU | `/proc/driver/nvidia/gpus` 列出 7 张宿主卡；`/sys/class/drm` 8 个 card（含 ASPEED BMC） | 只有 `/dev/nvidia0` 与 `/dev/dri/card1`，即 1 张 RTX 3070 8 GiB |
+
+因此 `environment_info` 里 `totalMemory` / `availableMemory` 是**配额内**的数字，并额外给出 `memoryQuotaBytes`、`cpuCores`、`cpuVisibleCores`、`container`；显存/内存限制、重启准入检查（`check_restart_ram`）和磁盘规划都用配额值，不会再把 251 GiB 当作可用内存。`nvidia-smi` 探测带 5 秒超时，驱动栈卡死不会挂住面板。诊断文本里会打印“可用核心 / 容器内存配额”，提工单时请带上。
+
+## 预下载模型与离线导入
+
+默认流程是选定模型后才开始拉权重，国内机器经常超时。可以先离线准备：
+
+1. 在有网机器上下载（示例用镜像端点）：
+   ```bash
+   HF_ENDPOINT=https://hf-mirror.com pip install -U "huggingface_hub[cli]"
+   hf download <仓库> <文件名>.gguf --local-dir /data/models
+   # 或 ModelScope： modelscope download --model <仓库> --local_dir /data/models
+   ```
+2. 把整个目录放到 Strata 的模型/数据目录下（租赁机建议放数据盘，本项目实测 `/data` 独立挂载 60 G）。
+3. 打开「模型 → 我的模型」：已存在的受支持模型会被直接展示，不需要重新下载；检测遗漏时添加 Strata 搜索目录。导入已有模型不要求整套权重的下载空间。
+4. Manager 内的下载也能换源：「模型 → 下载模型」的来源选「镜像」并填 `https://hf-mirror.com`，或选 ModelScope；环境变量侧可用 `STRATA_HF_MIRROR=hf-mirror`。
+
+## 镜像与代理
+
+见 [镜像与代理](MIRRORS.md)：pip 索引（`STRATA_PIP_MIRROR` / `STRATA_PIP_INDEX_URL` / `PIP_INDEX_URL`）、超时（`STRATA_PIP_TIMEOUT`）、代理（`STRATA_PROXY`，会显式传给 pip）、模型端点（`STRATA_HF_MIRROR` / `HF_ENDPOINT`）。改动后重启后台进程生效。
+
 ## 环境变量
 
 | 变量 | 默认 | 说明 |
@@ -22,6 +94,9 @@ cargo run -p strata-manager-server
 | `STRATA_MANAGER_DATA_DIR` | `~/.local/share/strata-manager-server` | 状态与令牌 |
 | `STRATA_MANAGER_WEB_ROOT` | （占位页） | `apps/desktop/dist` |
 | `STRATA_MANAGER_TOKEN` | （读文件） | 覆盖 token 文件 |
+| `STRATA_PIP_MIRROR` / `STRATA_PIP_INDEX_URL` | 官方 PyPI | Python 依赖索引 |
+| `STRATA_PROXY` | （无） | Manager 下载与 pip 的代理 |
+| `STRATA_HF_MIRROR` / `HF_ENDPOINT` | （无） | 模型下载端点 |
 
 ## API
 
@@ -32,6 +107,14 @@ cargo run -p strata-manager-server
 ## 打包
 
 `packaging/systemd/strata-manager-server.service`，`scripts/package-server.sh`。
+
+systemd 里可以直接把镜像写进服务环境：
+
+```ini
+[Service]
+Environment=STRATA_PIP_MIRROR=aliyun
+Environment=STRATA_HF_MIRROR=hf-mirror
+```
 
 ## 参数即时 vs 重启
 

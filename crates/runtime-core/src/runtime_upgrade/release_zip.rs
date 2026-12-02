@@ -2449,11 +2449,11 @@ async fn prepare_python(
         "--isolated",
         "install",
         "--disable-pip-version-check",
-        "--index-url",
-        "https://pypi.org/simple",
         "--only-binary=:all:",
         "-r",
     ])
+    // The Manager runs pip isolated from the user's pip config; the mirror has to be explicit.
+    .args(crate::mirror::pip_source().args())
     .arg(j.install_dir.join("requirements.txt"))
     .current_dir(&j.install_dir);
     installation::run_owned(state, &j.task_id, pip, "正在安装此Release的Python依赖").await?;
@@ -2475,10 +2475,10 @@ async fn prepare_python(
             "--isolated",
             "install",
             "--disable-pip-version-check",
-            "--index-url",
-            "https://pypi.org/simple",
             "--only-binary=:all:",
         ])
+        // Same reason as above: an isolated pip needs the index and proxy passed in.
+        .args(crate::mirror::pip_source().args())
         .args(packages)
         .current_dir(&j.install_dir);
         installation::run_owned(state, &j.task_id, pip, "正在安装匹配引擎ZIP的CUDA运行库").await?;
@@ -2530,11 +2530,11 @@ async fn ensure_dependencies(
         "--isolated",
         "install",
         "--disable-pip-version-check",
-        "--index-url",
-        "https://pypi.org/simple",
         "--only-binary=:all:",
         "-r",
     ])
+    // `--isolated` drops PIP_INDEX_URL/PIP_PROXY, so the resolved index and proxy go on the command line.
+    .args(crate::mirror::pip_source().args())
     .arg(source.join("requirements.txt"))
     .current_dir(&j.install_dir);
     installation::run_owned(

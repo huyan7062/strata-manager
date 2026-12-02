@@ -964,6 +964,9 @@ pub(crate) fn plan_with_local(
     let root = processes::runtime_dir(profile)?;
     let mut system = sysinfo::System::new();
     system.refresh_memory();
+    // The RAM class in the plan must be the container's, not the host's: a 35 GiB pod on a
+    // 251 GiB machine cannot hold the model the host figure would recommend.
+    let memory = crate::host_limits::memory(system.total_memory(), system.available_memory());
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     let avx512 = std::is_x86_feature_detected!("avx512f");
     #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
@@ -1010,7 +1013,7 @@ pub(crate) fn plan_with_local(
         quant,
         images,
         &settings,
-        system.total_memory() as f64 / (1_u64 << 30) as f64,
+        memory.total_bytes as f64 / (1_u64 << 30) as f64,
         avx512,
     )?;
     measure(&mut result, read_space);

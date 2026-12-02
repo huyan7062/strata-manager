@@ -450,7 +450,10 @@ pub(super) fn check_restart_ram(
 ) -> Result<(), String> {
     let mut system = sysinfo::System::new();
     system.refresh_memory();
-    check_ram_headroom(config, p, system.available_memory())
+    // The admission gate has to see the quota: a rental container reports the host's free RAM,
+    // this check passes, and the kernel OOM-kills the service it just blessed.
+    let memory = crate::host_limits::memory(system.total_memory(), system.available_memory());
+    check_ram_headroom(config, p, memory.available_bytes)
 }
 pub(super) fn with_restart(config: &Value, p: Option<&RestartParameters>) -> Result<Value, String> {
     let Some(p) = p else {

@@ -1274,11 +1274,11 @@ async fn prepare_candidate(
         "--isolated",
         "install",
         "--disable-pip-version-check",
-        "--index-url",
-        "https://pypi.org/simple",
         "--only-binary=:all:",
         "-r",
     ])
+    // pip runs isolated from the user's config, so the mirror and proxy are passed in.
+    .args(crate::mirror::pip_source().args())
     .arg(root.join("requirements.txt"))
     .current_dir(&root);
     installation::run_owned(&state, &journal.task_id, pip, "安装候选 Python 依赖").await?;
@@ -1299,10 +1299,10 @@ async fn prepare_candidate(
             "--isolated",
             "install",
             "--disable-pip-version-check",
-            "--index-url",
-            "https://pypi.org/simple",
             "--only-binary=:all:",
         ])
+        // pip runs isolated from the user's config, so the mirror and proxy are passed in.
+        .args(crate::mirror::pip_source().args())
         .args(wheels)
         .current_dir(&root);
         installation::run_owned(&state, &journal.task_id, pip, "安装候选固定 CUDA 运行库").await?;

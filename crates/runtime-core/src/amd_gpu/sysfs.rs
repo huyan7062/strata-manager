@@ -131,13 +131,22 @@ pub(crate) fn read_device(device: &Path) -> Option<AmdGpuSample> {
 }
 
 /// Scan `drm_root` (normally `/sys/class/drm`) for `cardN` entries driven by amdgpu.
-pub(crate) fn sample(drm_root: &Path) -> Option<AmdTelemetry> {
+///
+/// `dri_root` (normally `/dev/dri`) is the allocation check: on a rental pod or a container
+/// `/sys/class/drm` shows every GPU of the host (measured: 8 cards, including the ASPEED BMC's),
+/// while only the allocated card has a `/dev/dri/cardN` node. A missing `dri_root` means
+/// "no filtering possible" and keeps every card, which is the bare-metal case.
+pub(crate) fn sample(drm_root: &Path, dri_root: &Path) -> Option<AmdTelemetry> {
+    let allocated = crate::host_limits::dri_card_indices(dri_root);
     let mut cards: Vec<(u32, PathBuf)> = std::fs::read_dir(drm_root)
         .ok()?
         .flatten()
         .filter_map(|entry| {
             let name = entry.file_name().into_string().ok()?;
             let index = name.strip_prefix("card")?.parse::<u32>().ok()?;
+            if allocated.as_ref().is_some_and(|cards| !cards.contains(&index)) {
+                return None;
+            }
             Some((index, entry.path().join("device")))
         })
         .collect();
@@ -206,7 +215,7 @@ mod tests {
     fn reads_a_discrete_radeon() {
         let dir = tempfile::tempdir().unwrap();
         rx7900xtx(dir.path(), "card1");
-        let t = sample(dir.path()).unwrap();
+        let t = sample(dir.path(), &dir.path().join("no-dri")).unwrap();
         assert_eq!(t.source, "amdgpu-sysfs");
         let g = &t.gpus[0];
         assert_eq!(g.util, Some(87.0));
@@ -242,7 +251,7 @@ mod tests {
                 ("renderD128/device/vendor", "0x1002\n"),
             ],
         );
-        let t = sample(dir.path()).unwrap();
+        let t = sample(dir.path(), &dir.path().join("no-dri")).unwrap();
         assert_eq!(t.gpus.len(), 1);
         assert_eq!(t.gpus[0].util, Some(87.0));
     }
@@ -261,7 +270,7 @@ mod tests {
                 ("card0/device/hwmon/hwmon0/power1_input", "0"),
             ],
         );
-        let t = sample(dir.path()).unwrap();
+        let t = sample(dir.path(), &dir.path().join("no-dri")).unwrap();
         let g = &t.gpus[0];
         assert_eq!(g.util, Some(0.0));
         assert_eq!(g.temp, Some(45.0), "unlabelled temp1 is the edge sensor");
@@ -274,8 +283,23 @@ mod tests {
     fn no_amd_card_or_missing_root_is_none() {
         let dir = tempfile::tempdir().unwrap();
         write(dir.path(), &[("card0/device/vendor", "0x8086")]);
-        assert!(sample(dir.path()).is_none());
-        assert!(sample(&dir.path().join("missing")).is_none());
+        assert!(sample(dir.path(), &dir.path().join("no-dri")).is_none());
+        assert!(sample(&dir.path().join("missing"), &dir.path().join("no-dri")).is_none());
+    }
+    #[test]
+    fn a_container_skips_the_host_cards_it_was_never_given() {
+        let dir = tempfile::tempdir().unwrap();
+        // Measured on the rental pod: several host cards plus the ASPEED BMC appear in
+        // /sys/class/drm, while the container only owns one /dev/dri node.
+        rx7900xtx(dir.path(), "card1");
+        rx7900xtx(dir.path(), "card3");
+        write(dir.path(), &[("card0/device/vendor", "0x1a03")]);
+        let dri = dir.path().join("dev/dri");
+        fs::create_dir_all(&dri).unwrap();
+        fs::write(dri.join("card1"), "").unwrap();
+        fs::write(dri.join("renderD128"), "").unwrap();
+        let t = sample(dir.path(), &dir.path().join("dev")).unwrap();
+        assert_eq!(t.gpus.len(), 1, "only card1 was allocated to this container");
     }
 
     #[test]

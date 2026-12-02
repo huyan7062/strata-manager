@@ -1598,11 +1598,11 @@ async fn ensure_python_dependencies(
         "--isolated",
         "install",
         "--disable-pip-version-check",
-        "--index-url",
-        "https://pypi.org/simple",
         "--only-binary=:all:",
         "-r",
     ])
+    // `--isolated` ignores PIP_INDEX_URL: a China-only network needs the resolved mirror here.
+    .args(crate::mirror::pip_source().args())
     .arg(&requirements)
     .current_dir(root);
     run_owned(

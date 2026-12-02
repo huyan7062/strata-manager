@@ -23,6 +23,7 @@ pub mod external_management;
 pub mod gguf_check;
 mod gpu_power;
 pub mod health_watch;
+pub mod host_limits;
 pub mod http;
 mod idle_model;
 pub mod igpu;
@@ -37,6 +38,7 @@ pub mod manager_mcp;
 pub mod manager_mcp_stdio;
 pub mod mcp_probe;
 pub mod mcp_stdio;
+pub mod mirror;
 pub mod model_inspect;
 mod model_load_wait;
 pub mod network;
@@ -3696,12 +3698,18 @@ fn collect_environment() -> EnvironmentInfo {
     let mut system = sysinfo::System::new();
     system.refresh_memory();
     system.refresh_cpu_all();
-    let gpus: Vec<String> = output(
+    // A container, a Kubernetes pod or a cgroup slice caps far below /proc/meminfo and `nproc`;
+    // planning on the host figure starts work the kernel will not honour (#1, headless rental).
+    let memory = crate::host_limits::memory(system.total_memory(), system.available_memory());
+    let cores = crate::host_limits::cpu(system.cpus().len());
+    // No timeout here used to hang the whole panel on a rental box whose driver stack is wedged.
+    let gpus: Vec<String> = output_with_timeout(
         "nvidia-smi",
         &[
             "--query-gpu=name,driver_version,memory.total",
             "--format=csv,noheader",
         ],
+        Duration::from_secs(5),
     )
     .map(|text| text.lines().map(str::to_owned).collect())
     .unwrap_or_default();
@@ -3711,9 +3719,24 @@ fn collect_environment() -> EnvironmentInfo {
     if gpus.is_empty() {
         gpus = display_adapters::windows_gpu_names().unwrap_or_default();
     }
+    // A rental image with the NVIDIA driver libraries but no `nvidia-smi` CLI: the driver's own
+    // proc entries name the cards. Only the ones this process owns count, because
+    // /proc/driver/nvidia/gpus is host-wide (7 cards listed, 1 allocated on the test box).
+    #[cfg(target_os = "linux")]
+    let mut gpus = gpus;
+    #[cfg(target_os = "linux")]
+    if gpus.is_empty() {
+        gpus = crate::host_limits::nvidia_proc_gpus(
+            std::path::Path::new("/proc/driver/nvidia/gpus"),
+            std::path::Path::new(crate::host_limits::DEV_ROOT),
+        )
+        .into_iter()
+        .map(|(_, model)| model)
+        .collect();
+    }
     // macOS has no nvidia-smi: Apple Silicon GPUs come from system_profiler/IOKit (unified memory).
     let gpu_details = if gpus.is_empty() && cfg!(target_os = "macos") {
-        apple_gpu::probe(system.total_memory())
+        apple_gpu::probe(memory.total_bytes)
     } else {
         Vec::new()
     };
@@ -3733,8 +3756,13 @@ fn collect_environment() -> EnvironmentInfo {
             .first()
             .map(|cpu| cpu.brand().into())
             .unwrap_or_default(),
-        total_memory: system.total_memory(),
-        available_memory: system.available_memory(),
+        total_memory: memory.total_bytes,
+        available_memory: memory.available_bytes,
+        memory_quota_bytes: memory.quota_bytes,
+        cpu_cores: cores.effective_cores as u32,
+        cpu_visible_cores: (cores.effective_cores != cores.visible_cores)
+            .then_some(cores.visible_cores as u32),
+        container: crate::host_limits::container_detected(),
         gpus,
         gpu_details,
         python: output("py", &["--version"])
@@ -4169,7 +4197,8 @@ fn dsv41_prelude(state: Arc<RuntimeState>, root: PathBuf) -> Result<processes::P
 fn orca_memory() -> (u64, u64) {
     let mut system = sysinfo::System::new();
     system.refresh_memory();
-    (system.total_memory(), system.available_memory())
+    let memory = crate::host_limits::memory(system.total_memory(), system.available_memory());
+    (memory.total_bytes, memory.available_bytes)
 }
 fn orca_import_plan(
     profile: &ServiceProfile,

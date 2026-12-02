@@ -4,6 +4,7 @@ use crate::RuntimeState;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::sync::Arc;
+use std::time::Duration;
 
 pub const SOURCE_REVISION: &str = "ed4773eb7c8f1f1531ba2bc70e0e1987de2661af";
 const GIB: f64 = 1_073_741_824.0;
@@ -68,6 +69,12 @@ struct HardwareSnapshot {
     sampled_at: u64,
     total_memory_bytes: u64,
     available_memory_bytes: u64,
+    /// Cores this process may actually run on: the cgroup quota/cpuset below the listed CPUs
+    /// on a rental pod, otherwise the CPU list itself.
+    cpu_cores: usize,
+    /// The cgroup memory cap, present only when it binds below what the OS advertises.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    memory_quota_bytes: Option<u64>,
     gpus: Vec<GpuSnapshot>,
     cpu_name: String,
     cpu_isa: String,
@@ -131,12 +138,18 @@ fn hardware(state: &RuntimeState) -> Result<HardwareSnapshot, String> {
     let mut system = sysinfo::System::new();
     system.refresh_memory();
     system.refresh_cpu_all();
-    let text = crate::output(
+    // A rental pod advertises the host's RAM and core list while the cgroup allows far less
+    // (measured on the headless box: 251 GiB and 64 cores listed, 35 GiB and 8 cores allowed).
+    let memory = crate::host_limits::memory(system.total_memory(), system.available_memory());
+    let cpu = crate::host_limits::cpu(system.cpus().len());
+    let text = crate::output_with_timeout(
         "nvidia-smi",
         &[
             "--query-gpu=index,name,memory.total,memory.free",
             "--format=csv,noheader,nounits",
         ],
+        // A wedged driver stack must not stall the assessment request.
+        Duration::from_secs(5),
     );
     let gpus = text.as_deref().map(parse_nvidia).unwrap_or_default();
     #[cfg(windows)]
@@ -190,8 +203,10 @@ fn hardware(state: &RuntimeState) -> Result<HardwareSnapshot, String> {
             .is_ok_and(|release| release.to_ascii_lowercase().contains("microsoft"));
     Ok(HardwareSnapshot {
         sampled_at: crate::now(),
-        total_memory_bytes: system.total_memory(),
-        available_memory_bytes: system.available_memory(),
+        total_memory_bytes: memory.total_bytes,
+        available_memory_bytes: memory.available_bytes,
+        memory_quota_bytes: memory.quota_bytes,
+        cpu_cores: cpu.effective_cores,
         gpus,
         cpu_name: system
             .cpus()
@@ -667,6 +682,8 @@ mod tests {
             sampled_at: 1234,
             total_memory_bytes: bytes(ram, GIB),
             available_memory_bytes: bytes(ram - 4.0, GIB),
+            cpu_cores: 8,
+            memory_quota_bytes: None,
             gpus: vec![GpuSnapshot {
                 id: 0,
                 vendor: "nvidia".into(),

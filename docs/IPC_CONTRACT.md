@@ -21,7 +21,7 @@
 - `strata_request({profile,path,method,body?}) -> JSON`：profile 为 `ServiceProfile`，path 为 Strata 相对 API 路径；经后台的登记与归属校验。
 - `strata_stream({profile,path,body,requestId,onEvent}) -> void`：Tauri `Channel<StreamEvent>`。data 为可拼接 SSE 字符串，error 的 data 为错误信息。流式 HTTP 在桌面进程；后台通过内部 `resolve_profile` 授权已登记、活体受管服务。
 - `cancel_stream({requestId}) -> void`：取消桌面流式请求。Core `streamChat` 生成 UUID 并绑定 AbortSignal，当前固定请求 `/v1/chat/completions`。
-- `environment_info() -> EnvironmentInfo`、`apply_settings({settings}) -> void`：本机环境与窗口退出等设置。
+- `environment_info() -> EnvironmentInfo`、`apply_settings({settings}) -> void`：本机环境与窗口退出等设置。`EnvironmentInfo.totalMemory/availableMemory` 是本进程**可用容量**（已按 cgroup 配额收敛），不是内核列出的主机总量；配额存在且低于内核值时另发 `memoryQuotaBytes`。`cpuCores` 是 `cpu.max` / `cpuset.cpus.effective` 允许的核心数，内核列出的更大值只在不同时以 `cpuVisibleCores` 发出；受限环境（容器、Kubernetes、租赁机）另发 `container: true`。显存/内存上限、重启准入与磁盘规划都使用收敛后的值，见 [服务器部署](SERVER.md)。
 - `analytics_query({query?}) -> ApiAnalyticsResult`：空对象为默认查询。`query.action` 支持 `summary`、`recent`、`trends`、`requests`、`request_options`、`export_csv`；分页、筛选、快照及导出字段见 `analytics-types.ts`。CSV 从后台统计元数据生成；`path` 来自显式保存目标。
 - `request_capture_status({profileId}) -> RequestCaptureStatus`、`request_capture_set({profileId,minutes}) -> RequestCaptureStatus`：正文捕获的独立状态与临时开关；minutes 为 `0|5|15|30`，0 关闭。日常统计不要求开启正文捕获。
 

@@ -196,7 +196,11 @@ fn history_snapshot() -> Vec<HistoryPoint> {
 
 #[cfg(target_os = "linux")]
 fn sample_platform() -> Option<AmdTelemetry> {
-    sysfs::sample(std::path::Path::new("/sys/class/drm"))
+    // /dev/dri filters out the host cards a container was never given (see sysfs::sample).
+    sysfs::sample(
+        std::path::Path::new("/sys/class/drm"),
+        std::path::Path::new(crate::host_limits::DEV_DRI),
+    )
 }
 #[cfg(windows)]
 fn sample_platform() -> Option<AmdTelemetry> {

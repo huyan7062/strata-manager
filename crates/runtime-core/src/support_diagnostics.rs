@@ -29,12 +29,42 @@ pub fn support_diagnostics_text(
     lines.push(format!("系统 / OS: {} ({})", env.os, env.arch));
     lines.push(format!("处理器 / CPU: {}", env.cpu_name));
     lines.push(format!(
+        "可用核心 / Usable cores: {}{}",
+        env.cpu_cores,
+        match env.cpu_visible_cores {
+            Some(visible) if visible != env.cpu_cores =>
+                format!("（内核列出 {visible} 核，cgroup 配额生效）"),
+            _ => String::new(),
+        }
+    ));
+    lines.push(format!(
         "内存 / RAM: {} GB 总计 · {} GB 可用",
         gb(env.total_memory),
         gb(env.available_memory)
     ));
+    if let Some(quota) = env.memory_quota_bytes {
+        lines.push(format!(
+            "容器内存配额 / Container memory limit: {} GB（调度按此计算）",
+            gb(quota)
+        ));
+    }
+    if env.container {
+        lines.push("运行环境 / Environment: 容器或 cgroup 受限环境（无头租赁机）".into());
+    }
+    let pip = crate::mirror::pip_source();
+    lines.push(format!(
+        "Python 源 / PyPI index: {}{}",
+        pip.index_url,
+        match &pip.proxy {
+            Some(proxy) => format!("（代理 / proxy {proxy}）"),
+            None => String::new(),
+        }
+    ));
+    if let Some(endpoint) = crate::mirror::hf_endpoint() {
+        lines.push(format!("模型源 / Hugging Face endpoint: {endpoint}"));
+    }
     if env.gpus.is_empty() {
-        lines.push("GPU: （未检测到 nvidia-smi 输出）".into());
+        lines.push("GPU: （未检测到可用 GPU；无头环境需要驱动栈、/dev/nvidia* 节点或 nvidia-smi）".into());
     } else if !env.gpu_details.is_empty() {
         for (index, gpu) in env.gpu_details.iter().enumerate() {
             lines.push(format!(

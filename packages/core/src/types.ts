@@ -302,8 +302,17 @@ export interface EnvironmentInfo {
   os: string;
   arch: string;
   cpuName: string;
+  /** Capacity this process may actually use: the OS figure clamped to the cgroup memory quota. */
   totalMemory: number;
   availableMemory: number;
+  /** `memory.max` when a container or cgroup slice caps it below the OS figure. Absent otherwise. */
+  memoryQuotaBytes?: number;
+  /** Cores the CPU quota and cpuset allow (`cpu.max`, `cpuset.cpus.effective`). */
+  cpuCores: number;
+  /** The larger core count the kernel lists, sent only when it differs from `cpuCores`. */
+  cpuVisibleCores?: number;
+  /** Container or cgroup-limited environment (headless rental, Docker, Kubernetes). */
+  container?: boolean;
   gpus: string[];
   /** Structured GPU facts (macOS): Apple Silicon unified memory, core count and Metal family. Absent elsewhere. */
   gpuDetails?: GpuDetail[];

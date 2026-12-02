@@ -22,6 +22,7 @@ const environment = {
   cpuName: 'AMD Ryzen 9 7950X',
   totalMemory: 31 * 1024 ** 3,
   availableMemory: 18 * 1024 ** 3,
+  cpuCores: 16,
   gpus: ['NVIDIA GeForce RTX 4090, 560.94, 24564 MiB'],
   python: 'Python 3.12.0',
   git: 'git version 2.45.0',

@@ -11,6 +11,8 @@ Strata Manager 是面向 Strata 本地推理的桌面工作台，集中管理运
 | 理解桌面、独立后台、推理引擎和数据保存 | [系统说明](SYSTEM.md) |
 | 管理公共聊天参数与连接工具 | [公共设置](USER_GUIDE.md#公共设置与模型配置) |
 | 下载安装包或从源码体验 | [下载与体验](DOWNLOAD.md) |
+| 在无头服务器 / 容器 / 租赁机上部署 | [服务器部署](SERVER.md) |
+| 国内下载 pip、模型、源码超时或极慢 | [镜像源与代理](MIRRORS.md) |
 | 了解功能变化与修复 | [更新日志](../CHANGELOG.md) |
 | 检查或安装 Strata，再选择已有模型或准备新模型 | [第一次使用](USER_GUIDE.md#第一次使用) |
 | 查看 Strata 版本、更新日志并安装匹配的 Windows x64 ZIP 更新 | [Strata 管理](USER_GUIDE.md#更新-strata-运行环境) |

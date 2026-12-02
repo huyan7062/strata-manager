@@ -11,6 +11,8 @@ Strata Manager is a desktop workspace for local inference with Strata. It brings
 | Understand the desktop, background, inference engine and persistence | [System explanation](SYSTEM.en.md) |
 | Manage shared chat parameters and connection tools | [Shared settings](USER_GUIDE.en.md#shared-settings-and-model-configuration) |
 | Download packages or try source | [Download and try](DOWNLOAD.en.md) |
+| Deploy on a headless server, container or rented host | [Server deployment](SERVER.en.md) |
+| pip, model or source downloads time out on restricted networks | [Mirrors and proxies](MIRRORS.en.md) |
 | Read feature changes and fixes | [Changelog](../CHANGELOG.md) |
 | Inspect or install Strata, then choose or prepare a model | [First use](USER_GUIDE.en.md#prepare-or-reuse-a-model) |
 | Read Strata versions and release notes, then install a matching Windows x64 ZIP update | [Strata management](USER_GUIDE.en.md#update-the-strata-runtime) |

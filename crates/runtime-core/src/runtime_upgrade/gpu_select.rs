@@ -126,7 +126,10 @@ fn kfd_gfx(root: &Path) -> Vec<String> {
 /// Linux DRM cards (`/sys/class/drm/cardN/device`): an Intel (vendor 0x8086) display device
 /// off the root bus. Intel integrated graphics always sit at 0000:00:02.0; Arc cards hang
 /// behind a PCIe bridge, so their bus is never 00.
-fn drm_intel_discrete(root: &Path) -> bool {
+fn drm_intel_discrete(root: &Path, dri_root: &Path) -> bool {
+    // A container is shown the host's whole /sys/class/drm; a card only counts when this
+    // process was also given its /dev/dri/cardN node (see host_limits::dri_card_indices).
+    let allocated = crate::host_limits::dri_card_indices(dri_root);
     let Ok(cards) = fs::read_dir(root) else {
         return false;
     };
@@ -134,6 +137,14 @@ fn drm_intel_discrete(root: &Path) -> bool {
         let name = card.file_name().to_string_lossy().into_owned();
         if !name.starts_with("card") || name.contains('-') {
             return false;
+        }
+        if let Some(index) = name[4..].parse::<u32>().ok() {
+            if allocated
+                .as_ref()
+                .is_some_and(|cards| !cards.contains(&index))
+            {
+                return false;
+            }
         }
         let device = card.path().join("device");
         let vendor = fs::read_to_string(device.join("vendor")).unwrap_or_default();
@@ -249,7 +260,10 @@ pub fn probe_host() -> GpuProbe {
             probe.amd_gfx = parse_rocminfo(&text);
         }
     }
-    probe.intel_discrete = drm_intel_discrete(Path::new("/sys/class/drm"));
+    probe.intel_discrete = drm_intel_discrete(
+        Path::new("/sys/class/drm"),
+        Path::new(crate::host_limits::DEV_DRI),
+    );
     #[cfg(windows)]
     if let Some(names) = crate::display_adapters::windows_gpu_names() {
         if probe.amd_gfx.is_empty() {
@@ -814,9 +828,20 @@ mod tests {
             let drm = root.path().join("drm/card1");
             fs::create_dir_all(&drm).unwrap();
             std::os::unix::fs::symlink(&pci, drm.join("device")).unwrap();
-            assert!(drm_intel_discrete(&root.path().join("drm")));
+            assert!(drm_intel_discrete(
+                &root.path().join("drm"),
+                &root.path().join("no-dri")
+            ));
+            // The same card is invisible to a container that only owns card0.
+            let dri = root.path().join("dev/dri");
+            fs::create_dir_all(&dri).unwrap();
+            fs::write(dri.join("card0"), "").unwrap();
+            assert!(!drm_intel_discrete(&root.path().join("drm"), &dri));
         }
-        assert!(!drm_intel_discrete(&root.path().join("missing")));
+        assert!(!drm_intel_discrete(
+            &root.path().join("missing"),
+            &root.path().join("no-dri")
+        ));
     }
 
     #[test]

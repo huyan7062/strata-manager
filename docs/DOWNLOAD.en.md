@@ -20,6 +20,7 @@ The README, website screenshots and user guide describe the current source. Inst
 Update signature files are for updater verification; use the `.exe`, `.AppImage` or `.deb` for initial installation, or the `.dmg` once a release actually lists it.
 
 Models, image input and API protocols depend on your Strata runtime. Check hardware, drivers, RAM, VRAM and disk requirements before preparing weights. Supported existing weights do not need downloading again.
+When GitHub, PyPI or Hugging Face downloads time out or crawl, [Mirrors and proxies](MIRRORS.en.md) explains how to switch pip and model sources or route them through a proxy. For headless servers, including system dependencies, model pre-download and offline import, see [Server deployment](SERVER.en.md).
 
 ## Install on Windows
 

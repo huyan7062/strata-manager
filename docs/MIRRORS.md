@@ -1,0 +1,91 @@
+# 镜像源与代理（国内租赁主机 / 离线部署）
+
+[文档目录](README.md) · [Server 说明](SERVER.md) · [下载与体验](DOWNLOAD.md) · [English](MIRRORS.en.md)
+
+Strata Manager 在准备运行环境、安装 Python 依赖和下载模型时会访问境外站点。国内租赁主机、Kubernetes/Docker 容器经常连不通或极慢。本页列出**已经在本项目实测过的连通性数据**、可用的镜像源，以及要让 Manager 使用它们的环境变量。
+
+## 实测连通性
+
+测量环境：Ubuntu 24.04 无头租赁容器（Kubernetes Pod，中国大陆出口，2026-12 测量），命令为 `curl -w` 与 `git ls-remote`：
+
+| 目标 | 结果 |
+| --- | --- |
+| `https://pypi.org/simple` | TCP 建连 4.28 s，TLS 请求超时（`curl rc=28`） |
+| `https://files.pythonhosted.org` | 建连成功，下载无法持续（吞吐探测失败） |
+| `https://huggingface.co` | 完全不可达（`http=000`，`curl rc=28`） |
+| `https://mirrors.aliyun.com/pypi/simple/` | 建连 0.124 s |
+| `https://pypi.tuna.tsinghua.edu.cn/simple/` | 建连 0.332 s |
+| `https://hf-mirror.com` | 建连 0.457 s（API 探测返回 429，站点可达） |
+| `https://github.com` | 建连 0.307 s；`git ls-remote https://github.com/ggml-org/llama.cpp HEAD` 成功 |
+| `https://rsproxy.cn` | 建连 0.074 s（`http=200`）；用它装出 `rustc 1.100.1` / `cargo 1.100.1` |
+
+结论：默认源在这类机器上不可用，镜像源可用。**换源不需要改代码，只需要设置环境变量。**
+
+## Python 依赖（pip）
+
+Manager 每次安装 Python 依赖都带 `--isolated`，目的是不让用户的 `pip.conf` 影响受管安装。代价是 pip 同时忽略 `PIP_INDEX_URL`、`PIP_PROXY` 和配置文件，所以以前只有官方 PyPI 一条路。现在 Manager 自己按下面的优先级解析，并把 `--index-url` / `--proxy` / `--timeout` 显式写进命令行：
+
+1. `STRATA_PIP_INDEX_URL`：完整的索引 URL（内网 Nexus/Artifactory 用这个）。
+2. `STRATA_PIP_MIRROR`：预设名或完整 URL。预设名不认（拼错）时回退官方源，不会把乱串传给 pip。
+3. `PIP_INDEX_URL`：标准 pip 变量；因为 `--isolated` 会丢掉它，Manager 这里主动采纳。
+4. 官方 `https://pypi.org/simple`。
+
+| 预设名 | 索引 URL |
+| --- | --- |
+| `official` | `https://pypi.org/simple` |
+| `aliyun` | `https://mirrors.aliyun.com/pypi/simple/` |
+| `tuna` | `https://pypi.tuna.tsinghua.edu.cn/simple/` |
+| `huawei` | `https://mirrors.huaweicloud.com/repository/pypi/simple/` |
+| `tencent` | `https://mirrors.cloud.tencent.com/pypi/simple` |
+| `ustc` | `https://pypi.mirrors.ustc.edu.cn/simple/` |
+
+```bash
+export STRATA_PIP_MIRROR=aliyun   # 慢链路可再加：
+export STRATA_PIP_TIMEOUT=60      # pip 单次请求超时秒数（1–600）
+```
+
+`aliyun` 与 `tuna` 是上表中实测可达的两家；其余按国内常用列出，请自行确认。
+
+## 代理
+
+设置任一变量即可（优先级从高到低）：`STRATA_PROXY`、`https_proxy` / `HTTPS_PROXY`、`http_proxy` / `HTTP_PROXY`、`all_proxy` / `ALL_PROXY`。
+
+- 写法可以是 `127.0.0.1:7897`（自动补 `http://`），也可以是 `http://…`、`socks5://…`。
+- `STRATA_PROXY` 只给 Manager 用，不必导出到整机环境。
+- 代理只作用于 Manager 自身的下载与 pip 调用，**不会注入推理服务进程的环境**，避免把本机 API 流量转出去。
+
+```bash
+export STRATA_PROXY=127.0.0.1:7897
+```
+
+注意：租赁容器里的 `127.0.0.1` 指容器自身。代理跑在宿主机时要用宿主机地址（例如 `172.17.0.1:7897`），或在 Docker 用 `--network host`。
+
+## 模型下载源
+
+模型下载走上游 Strata 安装器，Manager 传入来源与端点：
+
+- 界面：「模型 → 下载模型」里选择来源（官方 / 镜像 / ModelScope）。选「镜像」时填 Hugging Face 端点，例如 `https://hf-mirror.com`。
+- 环境变量：`STRATA_HF_MIRROR=hf-mirror`（预设名或完整 URL）；已导出的 `HF_ENDPOINT` 会被诊断信息直接显示。
+
+## 预下载与离线导入
+
+网络实在不通时，先在别的机器上把权重拿过来，再让 Manager 发现（见 [Server 说明](SERVER.md#预下载模型与离线导入)）。导入已有模型不会重新下载权重，也不要求整套权重的下载空间。
+
+## 确认生效
+
+「设置 → 诊断信息」（`support_diagnostics`）现在会打印实际生效的源：
+
+```
+可用核心 / Usable cores: 8（内核列出 64 核，cgroup 配额生效）
+容器内存配额 / Container memory limit: 35.0 GB（调度按此计算）
+Python 源 / PyPI index: https://mirrors.aliyun.com/pypi/simple/（代理 / proxy http://127.0.0.1:7897）
+模型源 / Hugging Face endpoint: https://hf-mirror.com
+```
+
+提工单时把这段贴出来，可直接判断是网络问题还是配置问题。
+
+## 从源码构建时的额外镜像
+
+- Rust 工具链：`RUSTUP_DIST_SERVER` / `RUSTUP_UPDATE_ROOT` 指向国内镜像（本项目在租赁机上用 `https://rsproxy.cn` 验证过 rustup 与 crates.io 镜像）。
+- crates.io：在 `~/.cargo/config.toml` 配 `[source.crates-io] replace-with = …`。
+- pnpm：`npm config set registry https://registry.npmmirror.com`。

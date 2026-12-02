@@ -58,8 +58,20 @@ pub struct EnvironmentInfo {
     pub os: String,
     pub arch: String,
     pub cpu_name: String,
+    /// Capacity this process may actually use: the OS figure clamped to the cgroup quota.
     pub total_memory: u64,
     pub available_memory: u64,
+    /// The `memory.max` / CFS quota that binds this process, when it is below what the OS lists.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub memory_quota_bytes: Option<u64>,
+    /// Cores the CPU quota and cpuset allow (`cpu.max`, `cpuset.cpus.effective`).
+    pub cpu_cores: u32,
+    /// The larger core count the kernel lists, sent only when it differs from `cpu_cores`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cpu_visible_cores: Option<u32>,
+    /// A container or cgroup slice with limits (a headless rental, Docker, Kubernetes).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub container: bool,
     pub gpus: Vec<String>,
     /// Structured GPU facts where `gpus` lines cannot carry them (macOS: Apple unified memory, cores, Metal).
     #[serde(skip_serializing_if = "Vec::is_empty")]
