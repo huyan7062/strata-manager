@@ -134,6 +134,25 @@ Model downloads go through the upstream Strata installer, with the source and en
 - UI: “Models → Download model” offers the source (official / mirror / ModelScope). Choosing “mirror” takes a Hugging Face endpoint such as `https://hf-mirror.com`.
 - Environment: export `HF_ENDPOINT=https://hf-mirror.com` on the background process — that is the variable the upstream installer and the model-import Python actually read. `STRATA_HF_MIRROR` (preset name or full URL) is the Manager-side alias echoed in the diagnostics line; it does not change the download endpoint. A setup task started with explicit Advanced options sets `HF_ENDPOINT` (or clears it, for “official”) for that process only.
 
+### Measured download speed (one rented pod, 2×Tesla P40, mainland egress)
+
+Measured with the installer's own downloader (`setup.py`'s `download()`: 32 MiB pieces, resume, per-piece retries), 45-second window per source:
+
+| Source | 16 connections (default) | 4 connections | one stream |
+| --- | --- | --- | --- |
+| `https://hf-mirror.com` | 46 MB/s | 24 MB/s | 7.3 MB/s |
+| `https://www.modelscope.cn` | 47 MB/s | 25 MB/s | 26 MB/s |
+| no mirror at all (`https://huggingface.co`) | 0 bytes in 40 s: the connect times out and it only retries | | |
+
+From that box `huggingface.co` itself is unreachable (25 s timeout), while hf-mirror only answers with a 302 and the bytes come from Hugging Face's own `cas-bridge.xethub.hf.co`, which the container can reach. A download stuck at 0% is therefore almost always **a missing mirror setting**, not a disk or quota problem.
+
+Slicing the file into a few `curl` ranges under-reports it badly: each 32 MiB connection spends most of its time in TCP slow start and measures 4–13 MB/s, while the installer asks for four pieces (128 MiB) per request and measures 46 MB/s. Time the installer itself when judging real speed.
+
+- The connection count is `STRATA_DL_CONNECTIONS` (1–32, default 16). The Manager neither overrides it nor clears the environment, so exporting it before starting the background process takes effect; 16 measured about twice 4, so do not tune it downwards.
+- ModelScope only covers the official repositories whose revision the installer pins, and only while the file layout matches: measured hits are `ukisai/Swift-1.5-…`, `unsloth/Qwen3.6-35B-A3B-MTP` and `agentionai/…-Gyro`; `ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO`, `…-Coder` and `unsloth/Qwen3.8-Flash-Next-GGUF` miss (the pins hold flat file names, ModelScope stores them under `IQ2_XS/…`), and the installer prints a fallback line before using Hugging Face. **Community entries always go through Hugging Face**: `SC117/…`, `alesha-pro/…` and `orcarouter/…` do not exist on ModelScope (the API and `resolve` both 404; the model page returning 200 is only the front-end fallback).
+- ModelScope serves the repository's current files rather than the pinned revision, but the check is the same: `download()` verifies a ModelScope copy against the upstream `REPO_PINS` size + SHA-256. Measured, the nine files of the official GSQ-RCO repository carry exactly the pinned SHA-256 on ModelScope (9/9), so this source does not relax verification — the current version simply equals the pinned one.
+- A community file that is byte-for-byte an official shard is not downloaded again: `reuse_official()` in `community_model.rs` looks it up by (size, SHA-256) in the official data folder and **hard-links** it. Measured, all four quantized shard sets of `alesha-pro` match the official GSQ-RCO files — install the official model first and that community entry only adds the control vector and the projector. `SC117` re-quantizes on its own (different sizes and SHA-256s) and has to be downloaded in full.
+
 ## Pre-download and offline import
 
 When no route works, fetch the weights elsewhere and let the Manager discover them (see [Server guide](SERVER.en.md#pre-downloading-models-and-offline-import)). Importing existing weights does not download them again and does not require the full download budget.

@@ -134,6 +134,25 @@ export STRATA_PROXY=127.0.0.1:7897
 - 界面：「模型 → 下载模型」里选择来源（官方 / 镜像 / ModelScope）。选「镜像」时填 Hugging Face 端点，例如 `https://hf-mirror.com`。
 - 环境变量：在后台进程上导出 `HF_ENDPOINT=https://hf-mirror.com` —— 上游安装器和模型导入脚本真正读的是这个变量。`STRATA_HF_MIRROR`（预设名或完整 URL）是 Manager 侧的别名，只在诊断信息那一行回显，不会改变下载端点。带「高级选项」显式选项的 setup 任务只在该进程里设置（选「官方」时清空）`HF_ENDPOINT`。
 
+### 实测下载速度（同一台租赁 Pod，2×Tesla P40，境内出口）
+
+用安装器自带的下载器（`setup.py` 的 `download()`，32 MiB 分段、断点续传、分片重试）实测，每个来源跑 45 秒窗口：
+
+| 来源 | 连接数 16（默认） | 连接数 4 | 单流 |
+| --- | --- | --- | --- |
+| `https://hf-mirror.com` | 46 MB/s | 24 MB/s | 7.3 MB/s |
+| `https://www.modelscope.cn` | 47 MB/s | 25 MB/s | 26 MB/s |
+| 不设镜像（`https://huggingface.co`） | 40 秒内 0 字节：建连超时，只在重试 | | |
+
+两台机器上 `huggingface.co` 本身不可达（25 秒超时），但 hf-mirror 只是发一个 302，真正的字节来自 Hugging Face 自己的 `cas-bridge.xethub.hf.co`，那个域名在容器里是能连的。所以"下载卡在 0%"几乎都是**没设镜像**，不是磁盘或配额问题。
+
+用 `curl` 手工切几段测速会明显低估：每条 32 MiB 的连接要把 TCP 慢启动跑完，测出来只有 4–13 MB/s，而安装器每请求要 4 段（128 MiB），实测能到 46 MB/s。要判断真实速度，请用安装器本身跑一个窗口。
+
+- 连接数由 `STRATA_DL_CONNECTIONS` 控制（1–32，默认 16）。Manager 不覆写这个变量，也不清空环境，所以在启动后台进程之前 `export` 就会生效；实测 16 比 4 快约一倍，不建议往下调。
+- ModelScope 只覆盖上游安装器里 pin 过 revision 的官方仓库，且要求文件路径形态一致：实测 `ukisai/Swift-1.5-…`、`unsloth/Qwen3.6-35B-A3B-MTP`、`agentionai/…-Gyro` 命中；`ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO`、`…-Coder`、`unsloth/Qwen3.8-Flash-Next-GGUF` 不命中（pin 是扁平文件名，ModelScope 按 `IQ2_XS/…` 目录存放），安装器会打印一句回落提示再走 Hugging Face。**社区条目永远走 Hugging Face**：`SC117/…`、`alesha-pro/…`、`orcarouter/…` 在 ModelScope 上都不存在（API 与 `resolve` 都是 404，模型页返回 200 只是前端兜底页）。
+- ModelScope 给的是仓库当前版本而不是 pin 的 revision，但校验不变：`download()` 在 ModelScope 分支同样按 `REPO_PINS` 里的上游 size + SHA-256 校验。实测官方 GSQ-RCO 仓库 9 个文件的 ModelScope 自报 SHA-256 与上游 pin **9/9 一致**，所以走这个源并不会放松完整性检查，只是"当前版恰好等于 pin 版"。
+- 社区模型里与官方分片字节相同的文件不会重复下载：`community_model.rs` 的 `reuse_official()` 按 (size, SHA-256) 在官方数据目录里找同名文件并**硬链接**。实测 `alesha-pro` 的四个量化分片与官方 GSQ-RCO 完全一致 → 先装官方、再装它，只额外下载控制向量和 projector；`SC117` 是自己重量化的（size/SHA 都不同），必须整份下载。
+
 ## 预下载与离线导入
 
 网络实在不通时，先在别的机器上把权重拿过来，再让 Manager 发现（见 [Server 说明](SERVER.md#预下载模型与离线导入)）。导入已有模型不会重新下载权重，也不要求整套权重的下载空间。

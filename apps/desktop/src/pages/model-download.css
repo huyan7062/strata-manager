@@ -108,6 +108,10 @@
 .model-download-context-presets button small{font-size:10px;color:var(--st-warn-text,#8a4b00)}
 .model-download-context-presets button.is-selected{border-color:var(--st-accent);color:var(--st-accent-text);background:color-mix(in srgb,var(--st-accent) 9%,transparent)}
 .model-download-detail-body>.context-extension{margin:-4px 0 14px}
+/* the community detail puts the same controls in the flex .cat-preset strip: the presets, the length field, the
+   alert and the extension note each get a row of their own, the way the official preset body does */
+.cat-preset>.model-download-context-presets,.cat-preset>.context-extension,.cat-preset>.model-download-error{flex-basis:100%}
+.cat-preset>label:not(.cat-images){display:grid;gap:6px;font-size:13px}
 
 /* 「导入 OrcaRouter 去审查模型」: one quiet section, neutral surfaces, the warning color only where RAM is short */
 .model-download-orca{margin-top:12px;border-top:1px solid var(--st-line);padding-top:16px;color:var(--st-ink-muted);font-size:13px}

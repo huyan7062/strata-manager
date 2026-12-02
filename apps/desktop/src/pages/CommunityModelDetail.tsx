@@ -4,11 +4,14 @@ import { useState } from 'react';
 import { ArrowLeft, Download } from 'lucide-react';
 import * as core from '@strata-manager/core';
 import type { CommunityModel, PerformanceHardware, RuntimePackagePlatform, ServiceProfile, TaskStatus } from '@strata-manager/core';
-import { Radio, Toggle } from '../OfficialControls';
+import { NumberField, Radio, Toggle } from '../OfficialControls';
 import { catalogCopy } from '../catalog/catalogCopy';
 import { basisText, BlockNote, CommunityBadge, CommunityDisk, CommunityRisks, CommunitySource, EstimateCell, MemoryNote, memoryLine } from '../catalog/catalogUi';
+import { ContextExtensionNotice } from './ContextExtensionNotice';
 
-const CONTEXTS = [32768, 131072, 262144];
+/** The same presets the official download page offers (ModelDownloadPage's DOWNLOAD_CONTEXT_PRESETS): past the
+ * trained 262,144 the installer extends the window by RoPE scaling, so those sizes carry the 实验性 tag. */
+const CONTEXTS = [32768, 131072, 262144, 393216, 524288, 1048576];
 
 export interface CommunityModelDetailProps {
   model: CommunityModel;
@@ -41,6 +44,7 @@ export function CommunityModelDetail({ model, platform, hardware, machineMemoryG
   const entryBlock = core.communityAvailability(model, platform);
   const info = model.quantInfo[chosen];
   const estimate = core.estimatePerformance(model.family, chosen, hardware);
+  const contextValid = Number.isInteger(context) && context >= 512 && context <= 1048576;
   const submit = async () => {
     if (!runtime || !onCommunitySetup || submitting) return;
     setSubmitting(true); setError('');
@@ -72,7 +76,10 @@ export function CommunityModelDetail({ model, platform, hardware, machineMemoryG
     <MemoryNote estimate={estimate} memoryGB={machineMemoryGB} copy={copy}/>
     <p className="cat-note">{basisText(estimate, copy)}</p><p className="cat-note">{copy.estimateMethod}</p>
     {availability.downloadable && <div className="cat-preset">
-      <div className="model-download-context-presets" role="group" aria-label={text('常用上下文', 'Common contexts')}>{CONTEXTS.map(value => <button key={value} type="button" className={context === value ? 'is-selected' : undefined} aria-pressed={context === value} onClick={() => setContext(value)}>{core.formatContextTokens(value, language)}</button>)}</div>
+      <div className="model-download-context-presets" role="group" aria-label={text('常用上下文', 'Common contexts')}>{CONTEXTS.map(value => <button key={value} type="button" className={context === value ? 'is-selected' : undefined} aria-pressed={context === value} onClick={() => setContext(value)}>{core.formatContextTokens(value, language)}{core.isExtendedContext(value) && <small>{text('实验性', 'exp.')}</small>}</button>)}</div>
+      <label><span>{text('上下文长度', 'Context length')}</span><NumberField aria-label={text('上下文长度', 'Context length')} min={512} max={1048576} step={512} value={context} disabled={submitting} onChange={event => setContext(Number(event.target.value))}/></label>
+      {!contextValid && <p role="alert" className="model-download-error">{text('上下文需为 512–1,048,576 的整数。', 'Context must be an integer between 512 and 1,048,576.')}</p>}
+      {contextValid && <ContextExtensionNotice mode="setup" language={language} context={context} kv={context <= 8192 ? 'fp16' : 'int8'}/>}
       {model.images && <label className="cat-images"><span>{text('图像支持', 'Images')}</span><Toggle ariaLabel={text('图像支持', 'Images')} checked={images && imagesAllowed} disabled={!imagesAllowed} onCheckedChange={setImages}/></label>}
       {model.images && !imagesAllowed && <p className="cat-note" data-testid="community-no-vision">{core.engineVisionTextOnly(language)}</p>}
     </div>}
@@ -85,6 +92,6 @@ export function CommunityModelDetail({ model, platform, hardware, machineMemoryG
       ? <button type="button" className="primary" onClick={onOpenOrca}>{copy.orcaOpen}</button>
       : !availability.downloadable
         ? <button type="button" className="primary" disabled>{text('这台电脑上不可用', 'Not available on this computer')}</button>
-        : <button type="button" className="primary" disabled={!desktop || !runtime?.installDir || busy || submitting || !onCommunitySetup} onClick={() => void submit()}><Download size={18}/>{copy.downloadCommunity(info?.downloadGB ?? '—')}</button>}
+        : <button type="button" className="primary" disabled={!desktop || !runtime?.installDir || busy || submitting || !onCommunitySetup || !contextValid} onClick={() => void submit()}><Download size={18}/>{copy.downloadCommunity(info?.downloadGB ?? '—')}</button>}
     </div>{error && <p role="alert" className="model-download-error">{error}</p>}{availability.downloadable && <p>{copy.pipelineNote}</p>}</footer></div>;
 }
