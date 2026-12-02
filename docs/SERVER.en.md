@@ -65,7 +65,7 @@ npm install -g pnpm@11.21.0 && pnpm -v
 export STRATA_PIP_MIRROR=aliyun
 ```
 
-**Fetching the source** is where people stall: `git clone https://github.com/…` measured a few tens of KiB/s, even a 90 s timeout, while `codeload.github.com` ran at 12.6 MB/s and `ssh.github.com:443` connected in 0.138 s on the same box. How to tell which case you have, plus three alternate routes, is in [Mirrors and proxies → fetching the source and GitHub acceleration](MIRRORS.en.md#fetching-the-source-and-github-acceleration).
+ **Fetching the source** is where people stall: `git clone https://github.com/…` measured a few tens of KiB/s, even a 90 s timeout, while `codeload.github.com` ran at 12.6 MB/s on the same box. How to tell which case you have, plus the two configuration-free routes (prefix proxy / tarball), is in [Mirrors and proxies → fetching the source and GitHub acceleration](MIRRORS.en.md#fetching-the-source-and-github-acceleration).
 
 ### 3. GPU driver assumptions
 

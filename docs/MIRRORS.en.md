@@ -55,36 +55,43 @@ curl -sS -m 20 -o /dev/null -w 'hostsip HTTP=%{http_code} connect=%{time_connect
 - `sysdns` slow and `hostsip` clearly faster → a DNS-layer problem, where rewriting hosts is meaningful (tools like `fetch-github-hosts` simply write `https://hosts.gitcdn.top/hosts.txt` into `/etc/hosts`).
 - Both slow or both timing out (Box B: 0.65 KiB/s even with a pinned IP) → **do not touch hosts**, change the route instead.
 
-Three routes that delivered the source in seconds on both boxes:
+ Two routes that need no configuration and delivered the source in seconds on both boxes:
 
-```bash
-# 1) SSH: needs a public key; ssh.github.com:443 connected in 0.138 s on Box B
-ssh-keygen -t ed25519 -f ~/.ssh/github_deploy -N ''
-cat ~/.ssh/github_deploy.pub      # add it under the repo's Settings → Deploy keys
-cat >> ~/.ssh/config <<'EOF'   # first check `cat ~/.ssh/config` for an existing Host github.com block
-Host github.com
-  HostName ssh.github.com
-  User git
-  Port 443
-  IdentityFile ~/.ssh/github_deploy
-EOF
-git clone -b BRANCH git@github.com:OWNER/REPO.git
+ ```bash
+ # 1) third-party prefix proxy: keeps .git, traffic goes through a stranger, so verify HEAD
+ git clone --depth 1 -b BRANCH https://gh-proxy.org/https://github.com/OWNER/REPO.git
+ git -C REPO rev-parse --short HEAD
+ #    run `git -C REPO fetch --unshallow` afterwards if you want the full history
 
-# 2) tarball: fastest, no .git, enough for a one-off build
-curl -fL -o src.tar.gz https://codeload.github.com/OWNER/REPO/tar.gz/refs/heads/BRANCH
-tar -xzf src.tar.gz
+ # 2) tarball: fastest (measured 36 MB / 2.90 s = 12.6 MB/s, 10.5 MB/s on a re-run),
+ #    no .git, enough for a one-off build; --strip-components=1 puts Cargo.toml / apps / crates at the top
+ curl -fL -sS -o src.tar.gz https://codeload.github.com/OWNER/REPO/tar.gz/refs/heads/BRANCH
+ mkdir REPO && tar -xzf src.tar.gz -C REPO --strip-components=1
+ ```
 
-# 3) third-party prefix proxy: keeps .git, traffic goes through a stranger, so verify HEAD
-git clone --depth 1 -b BRANCH https://gh-proxy.org/https://github.com/OWNER/REPO.git
-git -C REPO rev-parse --short HEAD
-```
+ A third route is `ssh.github.com:443` (it connected in 0.138 s on Box B), but it costs more setup than the
+ two above: a generated key, a Deploy key entry and a `~/.ssh/config` block. Only pay that if you intend to
+ keep pulling over SSH:
+
+ ```bash
+ ssh-keygen -t ed25519 -f ~/.ssh/github_deploy -N ''
+ cat ~/.ssh/github_deploy.pub      # add it under the repo's Settings → Deploy keys
+ cat >> ~/.ssh/config <<'EOF'      # first check `cat ~/.ssh/config` for an existing Host github.com block
+ Host github.com
+   HostName ssh.github.com
+   User git
+   Port 443
+   IdentityFile ~/.ssh/github_deploy
+ EOF
+ git clone -b BRANCH git@github.com:OWNER/REPO.git
+ ```
 
 If you do use a hosts tool, three things matter:
 
 - Its own installer lives on the same rate-limited GitHub Releases. Skip the client and fetch the source directly (`https://hosts.gitcdn.top/hosts.txt` answered in 0.99 s / 1.27 s on the two boxes).
 - The README one-liner `sed -i "/# fetch-github-hosts begin/Q" /etc/hosts && curl … >> /etc/hosts` quits at the `begin` marker, **so everything after it — including entries you added yourself — is dropped**. Run `cp -a /etc/hosts /root/etc-hosts.bak.$(date +%s)` first, then append only the lines you measured as reachable, then flush the resolver (`systemd-resolve --flush-caches` or `resolvectl flush-caches`).
 - Wholesale imports have counter-examples: the IP one source pins for `raw.githubusercontent.com` timed out after 25 s on Box A, whose system DNS answered in 0.51 s, while that same IP answered in 0.45 s on Box B, whose system DNS timed out. Measure per domain instead of pasting the whole table.
-- Writing `/etc/hosts` hands the domain-to-IP choice to a third party (TLS still validates the certificate, but the trust surface grows). On intranet or credential-bearing machines prefer SSH or the tarball.
+ - Writing `/etc/hosts` hands the domain-to-IP choice to a third party (TLS still validates the certificate, but the trust surface grows). On intranet or credential-bearing machines prefer the tarball; reach for the prefix proxy or SSH only when you need the git protocol.
 
 ## Python packages (pip)
 

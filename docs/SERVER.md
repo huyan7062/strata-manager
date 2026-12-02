@@ -69,7 +69,7 @@ npm install -g pnpm@11.21.0 && pnpm -v
 export STRATA_PIP_MIRROR=aliyun
 ```
 
-**取代码**这一步最容易卡：`git clone https://github.com/…` 在租赁机上实测只有几十 KiB/s 甚至 90 s 超时，而同一时刻 `codeload.github.com` 是 12.6 MB/s、`ssh.github.com:443` 建连 0.138 s。判断方法和三条替代通道见 [镜像与代理 → 取代码与 GitHub 加速](MIRRORS.md#取代码与-github-加速)。
+ **取代码**这一步最容易卡：`git clone https://github.com/…` 在租赁机上实测只有几十 KiB/s 甚至 90 s 超时，而同一时刻 `codeload.github.com` 是 12.6 MB/s。判断方法和两条免配置替代通道（前缀代理 / tarball）见 [镜像与代理 → 取代码与 GitHub 加速](MIRRORS.md#取代码与-github-加速)。
 
 ### 3. GPU 驱动假设
 
