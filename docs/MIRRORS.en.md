@@ -70,7 +70,7 @@ Inside a container `127.0.0.1` is the container itself: point at the host addres
 Model downloads go through the upstream Strata installer, with the source and endpoint passed by the Manager:
 
 - UI: “Models → Download model” offers the source (official / mirror / ModelScope). Choosing “mirror” takes a Hugging Face endpoint such as `https://hf-mirror.com`.
-- Environment: export `HF_ENDPOINT=https://hf-mirror.com` on the background process — that is the variable the upstream installer and the model-import Python actually read. `STRATA_HF_MIRROR` (preset name or full URL) is the Manager-side alias behind the diagnostics line and the UI suggestion. A setup task started with explicit Advanced options sets `HF_ENDPOINT` (or clears it, for “official”) for that process only.
+- Environment: export `HF_ENDPOINT=https://hf-mirror.com` on the background process — that is the variable the upstream installer and the model-import Python actually read. `STRATA_HF_MIRROR` (preset name or full URL) is the Manager-side alias echoed in the diagnostics line; it does not change the download endpoint. A setup task started with explicit Advanced options sets `HF_ENDPOINT` (or clears it, for “official”) for that process only.
 
 ## Pre-download and offline import
 

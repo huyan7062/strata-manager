@@ -94,15 +94,16 @@ pub fn normalize_proxy(value: &str) -> Option<String> {
 /// deliberately. In practice that means give pip an HTTP proxy (`http://127.0.0.1:7897`); a SOCKS
 /// URL only works once `PySocks` is installed in the environment pip is running from.
 pub fn pip_proxy(get: impl Fn(&str) -> Option<String>) -> Option<String> {
-    get("STRATA_PROXY")
-        .and_then(|value| normalize_proxy(&value))
-        .or_else(|| {
-            ["https_proxy", "HTTPS_PROXY", "http_proxy", "HTTP_PROXY"]
-                .iter()
-                .find_map(|name| get(name))
-                .and_then(|value| normalize_proxy(&value))
-                .filter(|value| !value.starts_with("socks"))
-        })
+    if let Some(proxy) = get("STRATA_PROXY").and_then(|value| normalize_proxy(&value)) {
+        return Some(proxy);
+    }
+    // A SOCKS value in one variable must not hide a usable HTTP proxy in the next one, so the
+    // filter runs per candidate instead of after the first hit.
+    ["https_proxy", "HTTPS_PROXY", "http_proxy", "HTTP_PROXY"]
+        .iter()
+        .filter_map(|name| get(name))
+        .filter_map(|value| normalize_proxy(&value))
+        .find(|value| !value.starts_with("socks"))
 }
 
 /// The PyPI index and proxy a `pip` run should use.
@@ -162,14 +163,14 @@ pub fn pip_source() -> PipSource {
     pip_source_with(|name| env_text(name))
 }
 
-/// The Hugging Face endpoint the Manager reports and offers.
+/// The Hugging Face endpoint the Manager reports.
 ///
 /// `STRATA_HF_MIRROR` names a preset or URL; a plain `HF_ENDPOINT` that is already set is used
-/// as-is. This value is what `support_diagnostics` prints and what the setup UI pre-fills — the
-/// download itself follows `HF_ENDPOINT`, which the runtime's `setup.py` and the generated model
-/// import read directly. A setup task started with explicit options sets or clears `HF_ENDPOINT`
-/// for that process only (see `setup_options::SetupOptions::environment`), so to move model
-/// downloads for every task, export `HF_ENDPOINT` on the background process.
+/// as-is. Only `support_diagnostics` reads this value today — the download itself follows
+/// `HF_ENDPOINT`, which the runtime's `setup.py` and the generated model import read directly.
+/// A setup task started with explicit options sets or clears `HF_ENDPOINT` for that process only
+/// (see `setup_options::SetupOptions::environment`), so to move model downloads for every task,
+/// export `HF_ENDPOINT` on the background process.
 pub fn hf_endpoint_with(get: impl Fn(&str) -> Option<String>) -> Option<String> {
     get("STRATA_HF_MIRROR")
         .and_then(|name| resolve_preset(&name, HF_PRESETS))
@@ -270,6 +271,12 @@ mod tests {
         assert_eq!(socks.timeout, None);
         let explicit = pip_source_with(env(&[("STRATA_PROXY", "socks5://127.0.0.1:1080")]));
         assert_eq!(explicit.proxy.as_deref(), Some("socks5://127.0.0.1:1080"));
+        // A SOCKS value in one standard variable must not hide a usable HTTP proxy in another.
+        let mixed = pip_proxy(env(&[
+            ("https_proxy", "socks5://127.0.0.1:1080"),
+            ("HTTP_PROXY", "127.0.0.1:7897"),
+        ]));
+        assert_eq!(mixed.as_deref(), Some("http://127.0.0.1:7897"));
     }
 
     #[test]

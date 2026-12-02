@@ -70,7 +70,7 @@ export STRATA_PROXY=127.0.0.1:7897
 模型下载走上游 Strata 安装器，Manager 传入来源与端点：
 
 - 界面：「模型 → 下载模型」里选择来源（官方 / 镜像 / ModelScope）。选「镜像」时填 Hugging Face 端点，例如 `https://hf-mirror.com`。
-- 环境变量：在后台进程上导出 `HF_ENDPOINT=https://hf-mirror.com` —— 上游安装器和模型导入脚本真正读的是这个变量。`STRATA_HF_MIRROR`（预设名或完整 URL）是 Manager 侧的别名，用于诊断信息那一行和界面预填。带「高级选项」显式选项的 setup 任务只在该进程里设置（选「官方」时清空）`HF_ENDPOINT`。
+- 环境变量：在后台进程上导出 `HF_ENDPOINT=https://hf-mirror.com` —— 上游安装器和模型导入脚本真正读的是这个变量。`STRATA_HF_MIRROR`（预设名或完整 URL）是 Manager 侧的别名，只在诊断信息那一行回显，不会改变下载端点。带「高级选项」显式选项的 setup 任务只在该进程里设置（选「官方」时清空）`HF_ENDPOINT`。
 
 ## 预下载与离线导入
 

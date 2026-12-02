@@ -334,14 +334,27 @@ pub fn cpu(visible_cores: usize) -> Cpu {
         effective_cores: effective,
         visible_cores: visible_cores.max(effective),
         quota_cores: if capped { quota_cores } else { None },
-        source: if !capped {
-            "os"
-        } else if cpuset.is_some() && quota_cores.is_none_or(|quota| effective >= quota) {
-            // The cpuset, not the bandwidth quota, is what bound the core count.
-            "cpuset"
-        } else {
-            source
-        },
+        source: binding_source(effective, visible_cores, quota_cores, cpuset, source),
+    }
+}
+
+/// Which limit actually bound the core count. `effective` is the minimum of the visible count,
+/// the floored bandwidth quota and the cpuset size, so the cpuset is only named when it is the
+/// tighter of the two — naming the quota otherwise is what a scheduler needs to know.
+fn binding_source(
+    effective: usize,
+    visible_cores: usize,
+    quota_cores: Option<usize>,
+    cpuset: Option<usize>,
+    quota_source: &'static str,
+) -> &'static str {
+    if effective == visible_cores {
+        return "os";
+    }
+    if cpuset.is_some() && quota_cores.is_none_or(|quota| effective < quota) {
+        "cpuset"
+    } else {
+        quota_source
     }
 }
 
@@ -490,6 +503,21 @@ mod tests {
         assert_eq!(effective_cores(64, Some(7.5), None), 7);
         assert_eq!(effective_cores(64, None, Some(4)), 4);
         assert_eq!(effective_cores(8, None, None), 8);
+    }
+
+    /// The label names the limit that bound the count, not merely a limit that exists.
+    #[test]
+    fn the_binding_limit_is_the_one_named_as_source() {
+        // The test box: 8 cores of a 64-core host through `cpu.max`, every core allowed.
+        assert_eq!(binding_source(8, 64, Some(8), Some(64), "cgroup-v2"), "cgroup-v2");
+        // A cpuset of four under a looser bandwidth quota: the cpuset binds.
+        assert_eq!(binding_source(4, 64, Some(8), Some(4), "cgroup-v2"), "cpuset");
+        // A fractional 7.5-core quota (floored to 7) tighter than the cpuset: the quota binds.
+        assert_eq!(binding_source(7, 64, Some(7), Some(64), "cgroup-v1"), "cgroup-v1");
+        // A cpuset with no bandwidth quota at all.
+        assert_eq!(binding_source(4, 64, None, Some(4), "os"), "cpuset");
+        // Nothing clamped the visible count.
+        assert_eq!(binding_source(64, 64, None, Some(64), "os"), "os");
     }
 
     #[test]
