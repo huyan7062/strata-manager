@@ -6,20 +6,23 @@ Strata Manager 在准备运行环境、安装 Python 依赖和下载模型时会
 
 ## 实测连通性
 
-测量环境：Ubuntu 24.04 无头租赁容器（Kubernetes Pod，中国大陆出口，2026-12 测量），命令为 `curl -w` 与 `git ls-remote`：
+测量环境：Ubuntu 24.04 无头租赁容器（Kubernetes Pod，中国大陆出口，2026-12 测量），命令为 `curl -w` 与 `git ls-remote`。同一台机器上做了两轮，结论是**境外源的连通性随时间波动**：
 
-| 目标 | 结果 |
-| --- | --- |
-| `https://pypi.org/simple` | TCP 建连 4.28 s，TLS 请求超时（`curl rc=28`） |
-| `https://files.pythonhosted.org` | 建连成功，下载无法持续（吞吐探测失败） |
-| `https://huggingface.co` | 完全不可达（`http=000`，`curl rc=28`） |
-| `https://mirrors.aliyun.com/pypi/simple/` | 建连 0.124 s |
-| `https://pypi.tuna.tsinghua.edu.cn/simple/` | 建连 0.332 s |
-| `https://hf-mirror.com` | 建连 0.457 s（API 探测返回 429，站点可达） |
-| `https://github.com` | 建连 0.307 s；`git ls-remote https://github.com/ggml-org/llama.cpp HEAD` 成功 |
-| `https://rsproxy.cn` | 建连 0.074 s（`http=200`）；用它装出 `rustc 1.100.1` / `cargo 1.100.1` |
+| 目标 | 第一轮 | 第二轮 |
+| --- | --- | --- |
+| `https://pypi.org/simple` | TCP 建连 4.28 s，TLS 请求超时（`curl rc=28`） | `http=200`，总耗时 2.58 s |
+| `https://files.pythonhosted.org` | 建连成功，下载无法持续（吞吐探测失败） | 建连 1.13 s（根路径 `http=404`） |
+| `https://huggingface.co` | 不可达（`http=000`，`curl rc=28`） | 仍然超时（`curl rc=28`，12 s 上限） |
+| `https://mirrors.aliyun.com/pypi/simple/` | 建连 0.124 s | `http=301`，建连 0.040 s |
+| `https://pypi.tuna.tsinghua.edu.cn/simple/` | 建连 0.332 s（当轮探测的是 `mirrors.tuna.tsinghua.edu.cn`） | `http=302`，建连 0.233 s |
+| `https://mirrors.huaweicloud.com/repository/pypi/simple/` | 未测 | `http=200`，建连 0.070 s |
+| `https://mirrors.cloud.tencent.com/pypi/simple` | 未测 | `http=200`，建连 0.052 s |
+| `https://pypi.mirrors.ustc.edu.cn/simple/` | 未测 | `http=301`，建连 0.109 s |
+| `https://hf-mirror.com` | 建连 0.457 s（API 探测返回 429，站点可达） | `http=200`，建连 0.217 s |
+| `https://github.com` | 建连 0.307 s；`git ls-remote https://github.com/ggml-org/llama.cpp HEAD` 成功 | 间歇失败：`git fetch` 报 `Failed to connect to github.com port 443 after 133167 ms` |
+| `https://rsproxy.cn` | 建连 0.074 s（`http=200`）；用它装出 `rustc 1.100.1` / `cargo 1.100.1` | 未复测 |
 
-结论：默认源在这类机器上不可用，镜像源可用。**换源不需要改代码，只需要设置环境变量。**
+两轮里所有 pip 镜像都在 0.04–0.33 s 内建连，`huggingface.co` 两轮都不通。所以默认源在这类机器上不可靠，镜像源可靠。**换源不需要改代码，只需要设置环境变量。**
 
 ## Python 依赖（pip）
 

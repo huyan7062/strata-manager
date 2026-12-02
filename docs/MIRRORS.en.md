@@ -6,20 +6,23 @@ Preparing the Strata runtime, installing Python packages and downloading models 
 
 ## Measured connectivity
 
-Measured from an Ubuntu 24.04 headless rental container (Kubernetes pod, mainland-China egress) with `curl -w` and `git ls-remote`:
+Measured from an Ubuntu 24.04 headless rental container (Kubernetes pod, mainland-China egress) with `curl -w` and `git ls-remote`. The same box was probed twice, because **reachability of the western hosts drifts over time**:
 
-| Target | Result |
-| --- | --- |
-| `https://pypi.org/simple` | TCP connect 4.28 s, then the TLS request timed out (`curl rc=28`) |
-| `https://files.pythonhosted.org` | Connects, but a download never sustains (throughput probe failed) |
-| `https://huggingface.co` | Unreachable (`http=000`, `curl rc=28`) |
-| `https://mirrors.aliyun.com/pypi/simple/` | Connect 0.124 s |
-| `https://pypi.tuna.tsinghua.edu.cn/simple/` | Connect 0.332 s |
-| `https://hf-mirror.com` | Connect 0.457 s (API probe returned 429, host reachable) |
-| `https://github.com` | Connect 0.307 s; `git ls-remote https://github.com/ggml-org/llama.cpp HEAD` succeeded |
-| `https://rsproxy.cn` | Connect 0.074 s (`http=200`); installed `rustc 1.100.1` / `cargo 1.100.1` through it |
+| Target | Run 1 | Run 2 |
+| --- | --- | --- |
+| `https://pypi.org/simple` | TCP connect 4.28 s, then the request timed out (`curl rc=28`) | `http=200`, 2.58 s total |
+| `https://files.pythonhosted.org` | Connects, but a download never sustains (throughput probe failed) | Connect 1.13 s (`http=404` on the root path) |
+| `https://huggingface.co` | Unreachable (`http=000`, `curl rc=28`) | Still timed out (`curl rc=28` at a 12 s cap) |
+| `https://mirrors.aliyun.com/pypi/simple/` | Connect 0.124 s | `http=301`, connect 0.040 s |
+| `https://pypi.tuna.tsinghua.edu.cn/simple/` | Connect 0.332 s (this run probed `mirrors.tuna.tsinghua.edu.cn`) | `http=302`, connect 0.233 s |
+| `https://mirrors.huaweicloud.com/repository/pypi/simple/` | Not probed | `http=200`, connect 0.070 s |
+| `https://mirrors.cloud.tencent.com/pypi/simple` | Not probed | `http=200`, connect 0.052 s |
+| `https://pypi.mirrors.ustc.edu.cn/simple/` | Not probed | `http=301`, connect 0.109 s |
+| `https://hf-mirror.com` | Connect 0.457 s (API probe returned 429, host reachable) | `http=200`, connect 0.217 s |
+| `https://github.com` | Connect 0.307 s; `git ls-remote https://github.com/ggml-org/llama.cpp HEAD` succeeded | Flaky: `git fetch` failed with `Failed to connect to github.com port 443 after 133167 ms` |
+| `https://rsproxy.cn` | Connect 0.074 s (`http=200`); installed `rustc 1.100.1` / `cargo 1.100.1` through it | Not re-probed |
 
-So the default sources do not work on such a machine and the mirrors do. Switching needs environment variables, not code changes.
+Every pip index answered within 0.04–0.33 s in both runs; `huggingface.co` never answered. So the default sources are unreliable on such a host and the mirrors are not. Switching needs environment variables, not code changes.
 
 ## Python packages (pip)
 

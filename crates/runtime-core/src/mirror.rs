@@ -6,11 +6,12 @@
 //! reach PyPI through a mirror had no way to install at all. The six pip call sites in this crate
 //! (installation, runtime upgrade, release-ZIP repair) used to pass `--index-url https://pypi.org/simple`.
 //!
-//! Measured from the headless rental box used for issue #3 (Ubuntu 24.04 pod in mainland China):
-//! `pypi.org` completed TCP in 4.3 s then timed out the TLS request (`curl rc=28`);
-//! `files.pythonhosted.org` connected but never sustained a download; `huggingface.co` was
-//! unreachable (`http=000`, `rc=28`). The mirrors in [`PYPI_PRESETS`] connected in 0.12–0.33 s
-//! from the same box, `hf-mirror.com` in 0.46 s and `github.com` in 0.31 s.
+//! Measured twice from the headless rental box used for issue #3 (Ubuntu 24.04 pod in mainland
+//! China). First run: `pypi.org` completed TCP in 4.3 s then timed out the request (`curl rc=28`)
+//! and `huggingface.co` was unreachable (`http=000`, `rc=28`). Second run from the same box:
+//! `pypi.org` answered in 2.6 s, `huggingface.co` still timed out after 12 s, and every index in
+//! [`PYPI_PRESETS`] answered in 0.04–0.23 s while `hf-mirror.com` answered in 0.22 s. Reachability
+//! from such a host changes between runs, which is why the index has to be configurable.
 //!
 //! The resolution order is: an explicit `STRATA_*` variable, then the tool's own standard
 //! variable (which `--isolated` would otherwise drop), then the official upstream. Every helper
@@ -181,10 +182,15 @@ mod tests {
     }
 
     #[test]
-    fn a_mirror_name_resolves_to_the_verified_index_url() {
-        for name in ["aliyun", "ALIYUN", " tuna ", "huawei", "tencent", "ustc"] {
-            let source = pip_source_with(env(&[("STRATA_PIP_MIRROR", name)]));
-            assert!(source.index_url.starts_with("https://mirrors."), "{name}: {source:?}");
+    fn a_mirror_name_resolves_to_its_own_index_url() {
+        for &(name, url) in PYPI_PRESETS.iter().filter(|(name, _)| *name != "official") {
+            let upper = name.to_uppercase();
+            let padded = format!(" {name} ");
+            for spelling in [name, upper.as_str(), padded.as_str()] {
+                let source = pip_source_with(env(&[("STRATA_PIP_MIRROR", spelling)]));
+                assert_eq!(source.index_url, url, "{spelling}");
+                assert!(source.index_url.starts_with("https://"), "{spelling}");
+            }
         }
         // An unknown name is not forwarded to pip; the official index is kept.
         let typo = pip_source_with(env(&[("STRATA_PIP_MIRROR", "aliyuny")]));
