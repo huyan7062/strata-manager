@@ -87,5 +87,18 @@ Python 源 / PyPI index: https://mirrors.aliyun.com/pypi/simple/（代理 / prox
 ## 从源码构建时的额外镜像
 
 - Rust 工具链：`RUSTUP_DIST_SERVER` / `RUSTUP_UPDATE_ROOT` 指向国内镜像（本项目在租赁机上用 `https://rsproxy.cn` 验证过 rustup 与 crates.io 镜像）。
-- crates.io：在 `~/.cargo/config.toml` 配 `[source.crates-io] replace-with = …`。
+- crates.io：在 `~/.cargo/config.toml` 换源。本项目在租赁机上实测用下面这段（`rsproxy` 稀疏索引），依赖下载全程无超时：
+  ```toml
+  [source.crates-io]
+  replace-with = "rsproxy-sparse"
+
+  [source.rsproxy-sparse]
+  registry = "sparse+https://rsproxy.cn/index/"
+
+  [registries.rsproxy]
+  index = "https://rsproxy.cn/crates.io-index"
+
+  [net]
+  git-fetch-with-cli = true
+  ```
 - pnpm：`npm config set registry https://registry.npmmirror.com`。

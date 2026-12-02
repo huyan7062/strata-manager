@@ -1,6 +1,6 @@
 # Strata Manager Server (headless Web panel)
 
-For **Ubuntu Server** and other headless hosts: a resident process plus a browser panel to start/stop the local Strata inference service, view status/logs, and edit inference parameters. No desktop AppImage or Xvfb required.
+For **Ubuntu Server** and other headless hosts: a resident process plus a browser panel to start/stop the local Strata inference service, view status/logs, and edit inference parameters. No desktop AppImage or Xvfb required. [Documentation index](README.en.md) · [Download](DOWNLOAD.en.md) · [Mirrors and proxies](MIRRORS.en.md) · [简体中文](SERVER.md)
 
 ## Quick try
 
@@ -14,6 +14,77 @@ cargo run -p strata-manager-server
 
 On first start the process prints a **Bearer token** and writes `$STRATA_MANAGER_DATA_DIR/server-token` (mode 0600). Open `http://127.0.0.1:8787/`, paste the token, or use a one-shot `?token=` query.
 
+## Deployment prerequisites (what is still missing after the app itself)
+
+The quick try above only covers the source-tree path. **A clean rented or cloud host still needs system packages**, otherwise the Manager process starts fine but preparing the Strata runtime, installing Python dependencies or downloading models fails halfway.
+
+### 1. System packages (Ubuntu 22.04 / 24.04; measured on 24.04.4)
+
+```bash
+apt-get update
+apt-get install -y build-essential pkg-config curl git \
+  python3 python3-venv python3-pip libssl-dev libdbus-1-dev
+```
+
+- `build-essential`, `pkg-config`: a C compiler is needed for source builds and for `rusqlite` (bundled SQLite).
+- `libdbus-1-dev`: **required for source builds**. Skipping it makes `cargo test -p strata-runtime-core` fail in the `libdbus-sys` build script (`Package dbus-1 was not found in the pkg-config search path`) — the credential store links the system keyring through `secret-service`.
+- `python3` + `python3-venv`: the Manager creates a private `.venv` per Strata runtime and runs `pip install -r requirements.txt`; without the `venv` module that install fails outright (on Ubuntu `python3-venv` is a separate package).
+- `git`, `curl`: used by the runtime dependency checks and by every download.
+- The desktop AppImage/DEB additionally needs the [Tauri Linux prerequisites](https://v2.tauri.app/start/prerequisites/) (`libwebkit2gtk-4.1-dev`, etc.); the Server panel does not. Installed packages (AppImage/DEB/Server tarball) never need `libdbus-1-dev` — only a `cargo build` does.
+
+### 2. Toolchain for source builds
+
+Node.js 22.13+, pnpm 11 and stable Rust. On restricted networks point all three at a mirror once (see [Mirrors and proxies](MIRRORS.en.md)):
+
+```bash
+# Rust (measured on the rented box: rsproxy.cn connected in 0.074 s, installed rustc 1.100.1)
+export RUSTUP_DIST_SERVER=https://rsproxy.cn
+export RUSTUP_UPDATE_ROOT=https://rsproxy.cn/rustup
+curl -sSf https://rsproxy.cn/rustup-init.sh | sh -s -- -y --profile minimal
+# pnpm
+npm config set registry https://registry.npmmirror.com
+# the Manager's own pip calls (the Manager runs pip with --isolated, so pip.conf is ignored)
+export STRATA_PIP_MIRROR=aliyun
+```
+
+### 3. GPU driver assumptions
+
+The Manager draws nothing on a headless machine; it only reads the driver stack:
+
+- NVIDIA: the driver plus `/dev/nvidia*` nodes are required; when `nvidia-smi` exists, its listing wins. If the image ships driver libraries without the CLI, the Manager falls back to `/proc/driver/nvidia/gpus` and keeps only the cards this container actually owns.
+- AMD on Linux: `/sys/class/drm` plus `/sys/class/kfd`, again counting only cards present under `/dev/dri`.
+- With only vGPU or virtual passthrough and no driver at all, the panel reports “no GPU detected” and planning is CPU-only.
+
+## Headless rentals and containers: why the hardware numbers differ
+
+A container or cgroup slice sees the **host's** `/proc/meminfo` and CPU list, but the process may only use its quota. The Manager now reports and schedules against the quota. Measured on one rented Kubernetes pod (Ubuntu 24.04):
+
+| Item | Reported by the OS | Quota / actually usable |
+| --- | --- | --- |
+| CPU | `nproc` = 64 (Xeon E5-2683 v4) | `/sys/fs/cgroup/cpu.max = 800000 100000` → 8 cores |
+| Memory | `/proc/meminfo` ≈ 251 GiB | `/sys/fs/cgroup/memory.max = 37580963840` → 35 GiB |
+| GPU | `/proc/driver/nvidia/gpus` lists 7 host cards; `/sys/class/drm` lists 8 cards (including an ASPEED BMC) | only `/dev/nvidia0` and `/dev/dri/card1`, i.e. one RTX 3070 with 8 GiB |
+
+So `totalMemory` / `availableMemory` in `environment_info` are the **within-quota** figures, with `memoryQuotaBytes`, `cpuCores`, `cpuVisibleCores` and `container` sent as well; VRAM/RAM limits, the restart admission check (`check_restart_ram`) and disk planning all use the quota, so 251 GiB is never treated as available memory. The `nvidia-smi` probe carries a 5-second timeout, so a wedged driver stack cannot hang the panel. The diagnostics text prints the usable core count and the container memory quota — please include it when reporting an issue.
+
+## Pre-downloading models and offline import
+
+By default weights are fetched only after a model is chosen, which frequently times out on restricted networks. Prepare them offline instead:
+
+1. Download on a machine with better connectivity (mirror endpoint shown):
+   ```bash
+   HF_ENDPOINT=https://hf-mirror.com pip install -U "huggingface_hub[cli]"
+   hf download <repo> <file>.gguf --local-dir /data/models
+   # or ModelScope: modelscope download --model <repo> --local_dir /data/models
+   ```
+2. Put the whole directory under the Strata model/data directory. On a rented box, use the data disk (measured: `/data` is a separate 60 G mount).
+3. Open Models → My models: existing supported models are listed directly with no re-download; add a Strata search directory if one is missed. Importing an existing model does not require space for a full download.
+4. Downloads inside the Manager can switch source too: pick “mirror” in Models → Download model and enter `https://hf-mirror.com`, or pick ModelScope; the environment variable equivalent is `STRATA_HF_MIRROR=hf-mirror`.
+
+## Mirrors and proxies
+
+See [Mirrors and proxies](MIRRORS.en.md): the pip index (`STRATA_PIP_MIRROR` / `STRATA_PIP_INDEX_URL` / `PIP_INDEX_URL`), timeout (`STRATA_PIP_TIMEOUT`), proxy (`STRATA_PROXY`, passed to pip explicitly) and model endpoint (`STRATA_HF_MIRROR` / `HF_ENDPOINT`). Restart the background process for changes to apply.
+
 ## Environment
 
 | Variable | Default | Meaning |
@@ -22,6 +93,10 @@ On first start the process prints a **Bearer token** and writes `$STRATA_MANAGER
 | `STRATA_MANAGER_DATA_DIR` | `~/.local/share/strata-manager-server` | State + token file |
 | `STRATA_MANAGER_WEB_ROOT` | (placeholder page) | Point at `apps/desktop/dist` |
 | `STRATA_MANAGER_TOKEN` | (from file) | Override the token file |
+| `STRATA_PIP_MIRROR` / `STRATA_PIP_INDEX_URL` | official PyPI | Python dependency index |
+| `STRATA_PIP_TIMEOUT` | pip's own (15 s) | Per-request pip timeout in seconds, 1–600 |
+| `STRATA_PROXY` | (none) | Proxy for Manager downloads and pip |
+| `STRATA_HF_MIRROR` / `HF_ENDPOINT` | (none) | Model download endpoint |
 
 ## API
 
@@ -35,6 +110,14 @@ Desktop-only commands (tray, floating monitor, updater, native dialogs) are reje
 
 - systemd unit: `packaging/systemd/strata-manager-server.service`
 - tarball / `.deb` helper: `scripts/package-server.sh`
+
+The unit can carry the mirror settings directly:
+
+```ini
+[Service]
+Environment=STRATA_PIP_MIRROR=aliyun
+Environment=STRATA_HF_MIRROR=hf-mirror
+```
 
 ## Immediate vs restart parameters
 

@@ -243,11 +243,7 @@ pub fn memory(os_total: u64, os_available: u64) -> Memory {
         os_total_bytes: os_total,
         os_available_bytes: os_available,
         quota_bytes: quota,
-        source: if quota.is_some() {
-            source.unwrap_or("os")
-        } else {
-            "os"
-        },
+        source,
     }
 }
 
@@ -352,7 +348,7 @@ pub fn nvidia_proc_gpus(proc_root: &Path, dev_root: &Path) -> Vec<(u32, String)>
     };
     let mut gpus = Vec::new();
     for entry in entries.flatten().take(64) {
-        let Ok((minor, model)) =
+        let Some((minor, model)) =
             parse_nvidia_information(&fs::read_to_string(entry.path().join("information")).unwrap_or_default())
         else {
             continue;

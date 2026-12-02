@@ -16,7 +16,7 @@ cargo run -p strata-manager-server
 
 首次启动会在终端打印 **Bearer 令牌**，并写入 `$STRATA_MANAGER_DATA_DIR/server-token`（0600）。打开 `http://127.0.0.1:8787/` 粘贴令牌，或使用 `?token=` 一次。
 
-## 部署前置依赖（装完本体还要装的东⻄）
+## 部署前置依赖（装完本体还要装的东西）
 
 上面的“快速试用”只覆盖源码开发路径。**从安装包部署到一台干净的租赁/云主机时，还需要补齐系统依赖**，否则 Manager 本体能起，但准备 Strata 运行环境、装 Python 依赖、下模型会在中途失败。
 
@@ -25,13 +25,16 @@ cargo run -p strata-manager-server
 ```bash
 apt-get update
 apt-get install -y build-essential pkg-config curl git \
-  python3 python3-venv python3-pip libssl-dev
+  python3 python3-venv python3-pip libssl-dev libdbus-1-dev
 ```
+
+- `libdbus-1-dev`：**从源码构建时必需**，实测漏装会让 `cargo test -p strata-runtime-core` 在 `libdbus-sys` 的 build script 上失败（`Package dbus-1 was not found in the pkg-config search path`）。凭据存储走系统 keyring（`secret-service`），源码编译需要链接 dbus。
 
 - `build-essential`、`pkg-config`：源码构建与 `rusqlite`（bundled SQLite）编译需要 C 编译器。
 - `python3` + `python3-venv`：Manager 为 Strata 建私有 `.venv` 并 `pip install -r requirements.txt`；缺 `venv` 模块时安装直接失败（Ubuntu 的 `python3-venv` 是分开的包）。
 - `git`、`curl`：运行时依赖检查与下载都会调用。
 - 桌面 AppImage/DEB 还需要 [Tauri 的 Linux 依赖](https://v2.tauri.app/start/prerequisites/)（`libwebkit2gtk-4.1-dev` 等）；Server 面板不需要。
+- 只装安装包（AppImage/DEB/Server tarball）时不需要 `libdbus-1-dev`；但要自己 `cargo build` 就必须装，否则会卡在依赖编译阶段。
 
 ### 2. 从源码构建时的工具链
 
@@ -95,6 +98,7 @@ export STRATA_PIP_MIRROR=aliyun
 | `STRATA_MANAGER_WEB_ROOT` | （占位页） | `apps/desktop/dist` |
 | `STRATA_MANAGER_TOKEN` | （读文件） | 覆盖 token 文件 |
 | `STRATA_PIP_MIRROR` / `STRATA_PIP_INDEX_URL` | 官方 PyPI | Python 依赖索引 |
+| `STRATA_PIP_TIMEOUT` | pip 默认（15 s） | pip 单次请求超时秒数，取值 1–600 |
 | `STRATA_PROXY` | （无） | Manager 下载与 pip 的代理 |
 | `STRATA_HF_MIRROR` / `HF_ENDPOINT` | （无） | 模型下载端点 |
 

@@ -87,5 +87,18 @@ Attach this text to a bug report to separate a network problem from a configurat
 ## Extra mirrors when building from source
 
 - Rust toolchain: point `RUSTUP_DIST_SERVER` / `RUSTUP_UPDATE_ROOT` at a domestic mirror (this project installed rustup from `https://rsproxy.cn` on the rental box).
-- crates.io: set `[source.crates-io] replace-with = …` in `~/.cargo/config.toml`.
+- crates.io: set the source in `~/.cargo/config.toml`. This is the exact block used on the rental box (rsproxy sparse index); the dependency download ran through without a single timeout:
+  ```toml
+  [source.crates-io]
+  replace-with = "rsproxy-sparse"
+
+  [source.rsproxy-sparse]
+  registry = "sparse+https://rsproxy.cn/index/"
+
+  [registries.rsproxy]
+  index = "https://rsproxy.cn/crates.io-index"
+
+  [net]
+  git-fetch-with-cli = true
+  ```
 - pnpm: `npm config set registry https://registry.npmmirror.com`.
