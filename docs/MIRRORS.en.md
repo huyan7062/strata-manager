@@ -51,7 +51,7 @@ export STRATA_PIP_TIMEOUT=60      # pip request timeout in seconds (1–600)
 Any one of these works, highest priority first: `STRATA_PROXY`, `https_proxy` / `HTTPS_PROXY`, `http_proxy` / `HTTP_PROXY`, `all_proxy` / `ALL_PROXY`.
 
 - Accepts `127.0.0.1:7897` (`http://` is added for you) or a qualified `http://…` / `socks5://…`.
-- `STRATA_PROXY` applies to the Manager alone, so it need not be exported machine-wide.
+- `STRATA_PROXY` is resolved by the Manager and passed to pip explicitly (`pip --proxy`). The Manager's own HTTP downloads use reqwest, which only reads `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY`, so export those as well if engine-package downloads must go through the proxy.
 - The proxy is used for the Manager's own downloads and pip calls. It is **not injected into the inference service processes**, so local API traffic stays local.
 
 ```bash

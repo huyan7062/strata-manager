@@ -51,7 +51,7 @@ export STRATA_PIP_TIMEOUT=60      # pip 单次请求超时秒数（1–600）
 设置任一变量即可（优先级从高到低）：`STRATA_PROXY`、`https_proxy` / `HTTPS_PROXY`、`http_proxy` / `HTTP_PROXY`、`all_proxy` / `ALL_PROXY`。
 
 - 写法可以是 `127.0.0.1:7897`（自动补 `http://`），也可以是 `http://…`、`socks5://…`。
-- `STRATA_PROXY` 只给 Manager 用，不必导出到整机环境。
+- `STRATA_PROXY` 由 Manager 解析后显式传给 pip（`pip --proxy`）。Manager 自身的 HTTP 下载用 reqwest，它只认 `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY`，要让引擎包下载也走代理，请把这几个标准变量一起设置。
 - 代理只作用于 Manager 自身的下载与 pip 调用，**不会注入推理服务进程的环境**，避免把本机 API 流量转出去。
 
 ```bash

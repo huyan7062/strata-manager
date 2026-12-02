@@ -3,8 +3,8 @@
 //! Every Python dependency install in this crate runs `pip` with `--isolated` so a user's global
 //! pip config cannot change what a Strata install pulls in. That safety has a cost: `pip` then
 //! also ignores `PIP_INDEX_URL`, `PIP_PROXY` and `~/.pip/pip.conf`, so a machine that can only
-//! reach PyPI through a mirror had no way to install at all — the six call sites below used to
-//! hard-code `--index-url https://pypi.org/simple`.
+//! reach PyPI through a mirror had no way to install at all. The six pip call sites in this crate
+//! (installation, runtime upgrade, release-ZIP repair) used to pass `--index-url https://pypi.org/simple`.
 //!
 //! Measured from the headless rental box used for issue #3 (Ubuntu 24.04 pod in mainland China):
 //! `pypi.org` completed TCP in 4.3 s then timed out the TLS request (`curl rc=28`);
@@ -15,7 +15,7 @@
 //! The resolution order is: an explicit `STRATA_*` variable, then the tool's own standard
 //! variable (which `--isolated` would otherwise drop), then the official upstream. Every helper
 //! is pure over a lookup closure so it can be tested without mutating the process environment.
-use std::{env, process::Command};
+use std::env;
 
 /// PyPI index presets, in the order the setup UI should list them.
 ///
@@ -151,24 +151,6 @@ pub fn hf_endpoint() -> Option<String> {
     hf_endpoint_with(|name| env_text(name))
 }
 
-/// Point a child process at the configured proxy.
-///
-/// Only for processes the Manager runs itself (updater checks, release downloads). Model-serving
-/// services deliberately do not get this: a proxy in a service environment can leak traffic the
-/// user expects to stay local.
-pub fn apply_proxy(command: &mut Command) {
-    let Some(proxy) = proxy(|name| env_text(name)) else {
-        return;
-    };
-    for key in ["HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY"] {
-        command.env(key, &proxy);
-    }
-}
-
-/// Pass the resolved pip source to a `pip` invocation.
-pub fn apply_pip_source(command: &mut Command) {
-    command.args(pip_source().args());
-}
 
 #[cfg(test)]
 mod tests {

@@ -5,6 +5,18 @@ Maintain both languages for each version. Move unreleased changes into the actua
 
 ## [Unreleased]
 
+### 中文
+
+- **无头 / 容器 / 租赁机上的硬件识别按实际可用量上报**：容器看到的是宿主机的 `/proc/meminfo` 和 CPU 列表，却只能用 cgroup 配额。实测一台租赁 Pod 报 64 核 / 251 GiB，配额其实只有 8 核 / 35 GiB；`/proc/driver/nvidia/gpus` 与 `/sys/class/drm` 还列出宿主机的 7 张卡，而容器只分到 `/dev/nvidia0` 与 `/dev/dri/card1`。现在内存与核心数按 `memory.max`、`cpu.max`、`cpuset.cpus.effective` 收敛，DRM 卡只统计本进程真正拥有的节点，`nvidia-smi` 探测加 5 秒超时；显存/内存限制、重启准入检查和磁盘规划都改用配额值，`environment_info` 另发 `memoryQuotaBytes`、`cpuCores`、`cpuVisibleCores`、`container`。
+- **pip 与模型下载支持镜像源和代理**：Manager 的 pip 调用一直带 `--isolated`，因此不读 `pip.conf` 和 `PIP_INDEX_URL`，境内网络下只能撞官方 PyPI。现在按 `STRATA_PIP_INDEX_URL` / `STRATA_PIP_MIRROR`（aliyun、tuna、huawei、tencent、ustc）/ `PIP_INDEX_URL` 解析索引，并把 `STRATA_PROXY` 与 `STRATA_PIP_TIMEOUT` 显式传给 pip；模型端点支持 `STRATA_HF_MIRROR`。新增 `docs/MIRRORS.md` / `docs/MIRRORS.en.md`，含租赁机上实测的连通性与可用的 `~/.cargo/config.toml` 镜像配置。
+- **部署文档补齐后置依赖与离线模型方案**：`docs/SERVER.md` / `docs/SERVER.en.md` 增补需要额外安装的系统包（`build-essential`、`pkg-config`、`python3-venv`、`libssl-dev`，以及源码构建必需的 `libdbus-1-dev`）、无头 GPU 驱动假设、模型预下载与离线导入步骤，以及 systemd 里配置镜像的写法。
+
+### English
+
+- **Headless, container and rental hosts now report the capacity a process can actually use**: a container sees the host's `/proc/meminfo` and CPU list but may only spend its cgroup quota. Measured on one rented pod listing 64 cores / 251 GiB while the quota was 8 cores / 35 GiB, with `/proc/driver/nvidia/gpus` and `/sys/class/drm` showing seven host cards while the container owned only `/dev/nvidia0` and `/dev/dri/card1`. Memory and core counts are now clamped to `memory.max`, `cpu.max` and `cpuset.cpus.effective`, DRM cards are counted only for the nodes this process really owns, and the `nvidia-smi` probe carries a five-second timeout. VRAM/RAM limits, restart admission and disk planning use the clamped figures, and `environment_info` also sends `memoryQuotaBytes`, `cpuCores`, `cpuVisibleCores` and `container`.
+- **pip and model downloads support mirrors and proxies**: every Manager pip call runs with `--isolated`, so it ignored `pip.conf` and `PIP_INDEX_URL` and could only reach the official PyPI. The index now resolves through `STRATA_PIP_INDEX_URL` / `STRATA_PIP_MIRROR` (aliyun, tuna, huawei, tencent, ustc) / `PIP_INDEX_URL`, and `STRATA_PROXY` plus `STRATA_PIP_TIMEOUT` are passed to pip explicitly; model endpoints honour `STRATA_HF_MIRROR`. New `docs/MIRRORS.md` / `docs/MIRRORS.en.md` record measured reachability from the rental host and the working `~/.cargo/config.toml` mirror block.
+- **Deployment docs cover the dependencies that follow the install and offline weights**: `docs/SERVER.md` / `docs/SERVER.en.md` now list the extra system packages (`build-essential`, `pkg-config`, `python3-venv`, `libssl-dev`, plus `libdbus-1-dev` for source builds), the headless GPU driver assumptions, model pre-download and offline import steps, and mirror settings inside the systemd unit.
+
 ## [0.2.56] - 2026-12-01
 
 ### 中文

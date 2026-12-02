@@ -99,7 +99,7 @@ export STRATA_PIP_MIRROR=aliyun
 | `STRATA_MANAGER_TOKEN` | （读文件） | 覆盖 token 文件 |
 | `STRATA_PIP_MIRROR` / `STRATA_PIP_INDEX_URL` | 官方 PyPI | Python 依赖索引 |
 | `STRATA_PIP_TIMEOUT` | pip 默认（15 s） | pip 单次请求超时秒数，取值 1–600 |
-| `STRATA_PROXY` | （无） | Manager 下载与 pip 的代理 |
+| `STRATA_PROXY` | （无） | pip 调用的代理，显式传给 `pip --proxy`；Manager 的 HTTP 下载读标准 `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY` |
 | `STRATA_HF_MIRROR` / `HF_ENDPOINT` | （无） | 模型下载端点 |
 
 ## API
