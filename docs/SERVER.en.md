@@ -5,6 +5,7 @@ For **Ubuntu Server** and other headless hosts: a resident process plus a browse
 ## Quick try
 
 ```bash
+git clone https://github.com/hongfaqiu/strata-manager.git && cd strata-manager
 pnpm -w build
 export STRATA_MANAGER_DATA_DIR=/tmp/strata-manager-server-data
 export STRATA_MANAGER_WEB_ROOT="$(pwd)/apps/desktop/dist"
@@ -65,7 +66,7 @@ npm install -g pnpm@11.21.0 && pnpm -v
 export STRATA_PIP_MIRROR=aliyun
 ```
 
- **Fetching the source** is where people stall: `git clone https://github.com/…` measured a few tens of KiB/s, even a 90 s timeout, while `codeload.github.com` ran at 12.6 MB/s on the same box. How to tell which case you have, plus the two configuration-free routes (prefix proxy / tarball), is in [Mirrors and proxies → fetching the source and GitHub acceleration](MIRRORS.en.md#fetching-the-source-and-github-acceleration).
+**Fetching the source** is where people stall, and the boxes differ: on one a direct `git clone` finished in seconds, on another it managed a few tens of KiB/s or timed out at 90 s, while `codeload.github.com` stayed at 10–12.6 MB/s on both. How to tell which case you have, plus the two configuration-free routes (prefix proxy / tarball), is in [Mirrors and proxies → fetching the source and GitHub acceleration](MIRRORS.en.md#fetching-the-source-and-github-acceleration).
 
 ### 3. GPU driver assumptions
 

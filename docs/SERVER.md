@@ -7,6 +7,7 @@
 ## 快速试用
 
 ```bash
+git clone https://github.com/hongfaqiu/strata-manager.git && cd strata-manager
 pnpm -w build
 export STRATA_MANAGER_DATA_DIR=/tmp/strata-manager-server-data
 export STRATA_MANAGER_WEB_ROOT="$(pwd)/apps/desktop/dist"
@@ -69,7 +70,7 @@ npm install -g pnpm@11.21.0 && pnpm -v
 export STRATA_PIP_MIRROR=aliyun
 ```
 
- **取代码**这一步最容易卡：`git clone https://github.com/…` 在租赁机上实测只有几十 KiB/s 甚至 90 s 超时，而同一时刻 `codeload.github.com` 是 12.6 MB/s。判断方法和两条免配置替代通道（前缀代理 / tarball）见 [镜像与代理 → 取代码与 GitHub 加速](MIRRORS.md#取代码与-github-加速)。
+**取代码**这一步最容易卡：同一时刻不同租赁机差别很大——一台实测 `git clone` 直连几秒完成，另一台只有几十 KiB/s 甚至 90 s 超时，而 `codeload.github.com` 一直是 10–12.6 MB/s。判断方法和两条免配置替代通道（前缀代理 / tarball）见 [镜像与代理 → 取代码与 GitHub 加速](MIRRORS.md#取代码与-github-加速)。
 
 ### 3. GPU 驱动假设
 

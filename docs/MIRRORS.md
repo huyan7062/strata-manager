@@ -55,42 +55,42 @@ curl -sS -m 20 -o /dev/null -w 'hostsip HTTP=%{http_code} connect=%{time_connect
 - `sysdns` 慢、`hostsip` 明显快 → DNS 层问题，hosts 改写才有意义（`fetch-github-hosts` 这类工具做的事就是把 `https://hosts.gitcdn.top/hosts.txt` 写进 `/etc/hosts`）。
 - 两者一样慢或都超时（机器 B 就是这样，钉 IP 后仍 0.65 KiB/s）→ **别改 hosts**，换通道。
 
- 两条免配置的替代通道（两台机器实测都能在几秒内拿到源码）：
+两条免配置的替代通道（两台机器实测都能在几秒内拿到源码）：
 
- ```bash
- # 1) 第三方前缀代理：免配置、有 .git，代码经第三方，取完核对 HEAD
- git clone --depth 1 -b BRANCH https://gh-proxy.org/https://github.com/OWNER/REPO.git
- git -C REPO rev-parse --short HEAD
- #    要完整历史再补一次：git -C REPO fetch --unshallow
+```bash
+# 1) 第三方前缀代理：免配置、有 .git，代码经第三方，取完核对 HEAD
+git clone --depth 1 -b BRANCH https://gh-proxy.org/https://github.com/OWNER/REPO.git
+git -C REPO rev-parse --short HEAD
+#    要完整历史再补一次：git -C REPO fetch --unshallow
 
- # 2) tarball：最快（实测 36 MB / 2.90 s = 12.6 MB/s，复测 10.5 MB/s），
- #    但没有 .git，够一次性构建用；--strip-components=1 让顶层直接是 Cargo.toml / apps / crates
- curl -fL -sS -o src.tar.gz https://codeload.github.com/OWNER/REPO/tar.gz/refs/heads/BRANCH
- mkdir REPO && tar -xzf src.tar.gz -C REPO --strip-components=1
- ```
+# 2) tarball：最快（实测 36 MB / 2.90 s = 12.6 MB/s，复测 10.5 MB/s），
+#    但没有 .git，够一次性构建用；--strip-components=1 让顶层直接是 Cargo.toml / apps / crates
+curl -fL -sS -o src.tar.gz https://codeload.github.com/OWNER/REPO/tar.gz/refs/heads/BRANCH
+mkdir REPO && tar -xzf src.tar.gz -C REPO --strip-components=1
+```
 
- 还有一条可选通道是 `ssh.github.com:443`（机器 B 上建连 0.138 s），它比上面两条麻烦：要生成密钥、
- 把公钥加进 Deploy keys、再改 `~/.ssh/config`。只有在你本来就打算长期用 SSH 拉取时才值得：
+还有一条可选通道是 `ssh.github.com:443`（机器 B 上建连 0.138 s），它比上面两条麻烦：要生成密钥、
+把公钥加进 Deploy keys、再改 `~/.ssh/config`。只有在你本来就打算长期用 SSH 拉取时才值得：
 
- ```bash
- ssh-keygen -t ed25519 -f ~/.ssh/github_deploy -N ''
- cat ~/.ssh/github_deploy.pub      # 加到仓库 Settings → Deploy keys
- cat >> ~/.ssh/config <<'EOF'      # 先 cat ~/.ssh/config 确认没有重复的 Host github.com 段
- Host github.com
+```bash
+ssh-keygen -t ed25519 -f ~/.ssh/github_deploy -N ''
+cat ~/.ssh/github_deploy.pub      # 加到仓库 Settings → Deploy keys
+cat >> ~/.ssh/config <<'EOF'      # 先 cat ~/.ssh/config 确认没有重复的 Host github.com 段
+Host github.com
    HostName ssh.github.com
    User git
    Port 443
    IdentityFile ~/.ssh/github_deploy
- EOF
- git clone -b BRANCH git@github.com:OWNER/REPO.git
- ```
+EOF
+git clone -b BRANCH git@github.com:OWNER/REPO.git
+```
 
 真要用 hosts 工具，注意三件事：
 
 - 它的安装包同样放在被限速的 GitHub Releases 上；不必装客户端，直接取源即可（`https://hosts.gitcdn.top/hosts.txt` 在两台机器上 0.99 s / 1.27 s 可达）。
 - README 给的一键命令 `sed -i "/# fetch-github-hosts begin/Q" /etc/hosts && curl … >> /etc/hosts` 会在 `begin` 标记处退出，**`begin` 之后的原有内容（包括你自己加的条目）会被丢掉**。先 `cp -a /etc/hosts /root/etc-hosts.bak.$(date +%s)`，再只追加自己实测通的那几行，然后刷新解析缓存（`systemd-resolve --flush-caches` 或 `resolvectl flush-caches`）。
 - 整表导入有反例：某源给 `raw.githubusercontent.com` 钉的 IP 在机器 A 上 25 s 超时，而机器 A 的系统 DNS 只要 0.51 s；同一 IP 在机器 B 上反而 0.45 s 通、机器 B 的系统 DNS 超时。逐域名测，别批量贴。
- - 写 `/etc/hosts` 等于把「域名→IP」的选择权交给第三方源（TLS 仍校验证书，但信任面扩大）。内网机器或存放凭据的机器优先用 tarball；要走 git 协议再考虑前缀代理或 SSH。
+- 写 `/etc/hosts` 等于把「域名→IP」的选择权交给第三方源（TLS 仍校验证书，但信任面扩大）。内网机器或存放凭据的机器优先用 tarball；要走 git 协议再考虑前缀代理或 SSH。
 
 ## Python 依赖（pip）
 
