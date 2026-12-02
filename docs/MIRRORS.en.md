@@ -24,6 +24,68 @@ Measured from an Ubuntu 24.04 headless rental container (Kubernetes pod, mainlan
 
 Every pip index answered within 0.04–0.33 s in both runs; `huggingface.co` never answered. So the default sources are unreliable on such a host and the mirrors are not. Switching needs environment variables, not code changes.
 
+## Fetching the source and GitHub acceleration
+
+The two rented pods measured very differently (Box A is the one in the table above), so identify your case before changing anything (December 2026, `curl -w` and `git ls-remote`):
+
+| Target | Box A (quota 8 cores / 35 GiB) | Box B (quota 21 cores / 123 GiB, 3× P40) |
+| --- | --- | --- |
+| `git ls-remote https://github.com/…` | 0.97 s, worked | 90 s timeout |
+| `curl https://github.com/` | 0.77 s | three samples all `Connection timed out`, `connect=0.000` (no TCP) |
+| `curl --resolve github.com:443:<candidate IP>` | 0.76 s, no different from system DNS | connect 0.10 s, but only 16 KB in 25 s ≈ 0.65 KiB/s |
+| `codeload.github.com` (tarball) | 12.9 MB/s | 12.6 MB/s |
+| `api.github.com` | 0.32 s | 0.32 s |
+| `objects.githubusercontent.com` | 0.49–0.64 s | 0.60–0.76 s |
+| `github.com:22` / `ssh.github.com:443` | handshake 1.8 s / 1.8 s | connect 0.273 s / 0.138 s |
+| `https://gh-proxy.org` prefix, shallow clone | 6.5 s, correct tip | 6.6 s, correct tip |
+| `https://ghproxy.net` | reachable but slow, 12.48 s | reachable but slow, 13.85 s |
+| `https://gitclone.com` | `http=200` (root path) | `http=502` |
+
+Box A was intermittent congestion, where a different IP buys nothing. Box B was **`github.com:443` being rate-limited while `codeload`, `api`, `objects` and SSH stayed healthy on the same host** — clones crawl at a few tens of KiB/s there, and DNS is not the cause.
+
+How to tell, read-only, without touching any configuration:
+
+```bash
+python3 -c "import socket;print(sorted({a[4][0] for a in socket.getaddrinfo('github.com',443,proto=socket.IPPROTO_TCP)}))"
+curl -sS -m 20 -o /dev/null -w 'sysdns  HTTP=%{http_code} connect=%{time_connect} total=%{time_total}\n' https://github.com/
+curl -sS -m 20 -o /dev/null -w 'hostsip HTTP=%{http_code} connect=%{time_connect} total=%{time_total}\n' \
+  --resolve github.com:443:CANDIDATE_IP https://github.com/
+```
+
+- `sysdns` slow and `hostsip` clearly faster → a DNS-layer problem, where rewriting hosts is meaningful (tools like `fetch-github-hosts` simply write `https://hosts.gitcdn.top/hosts.txt` into `/etc/hosts`).
+- Both slow or both timing out (Box B: 0.65 KiB/s even with a pinned IP) → **do not touch hosts**, change the route instead.
+
+Three routes that delivered the source in seconds on both boxes:
+
+```bash
+# 1) SSH: needs a public key; ssh.github.com:443 connected in 0.138 s on Box B
+ssh-keygen -t ed25519 -f ~/.ssh/github_deploy -N ''
+cat ~/.ssh/github_deploy.pub      # add it under the repo's Settings → Deploy keys
+cat >> ~/.ssh/config <<'EOF'   # first check `cat ~/.ssh/config` for an existing Host github.com block
+Host github.com
+  HostName ssh.github.com
+  User git
+  Port 443
+  IdentityFile ~/.ssh/github_deploy
+EOF
+git clone -b BRANCH git@github.com:OWNER/REPO.git
+
+# 2) tarball: fastest, no .git, enough for a one-off build
+curl -fL -o src.tar.gz https://codeload.github.com/OWNER/REPO/tar.gz/refs/heads/BRANCH
+tar -xzf src.tar.gz
+
+# 3) third-party prefix proxy: keeps .git, traffic goes through a stranger, so verify HEAD
+git clone --depth 1 -b BRANCH https://gh-proxy.org/https://github.com/OWNER/REPO.git
+git -C REPO rev-parse --short HEAD
+```
+
+If you do use a hosts tool, three things matter:
+
+- Its own installer lives on the same rate-limited GitHub Releases. Skip the client and fetch the source directly (`https://hosts.gitcdn.top/hosts.txt` answered in 0.99 s / 1.27 s on the two boxes).
+- The README one-liner `sed -i "/# fetch-github-hosts begin/Q" /etc/hosts && curl … >> /etc/hosts` quits at the `begin` marker, **so everything after it — including entries you added yourself — is dropped**. Run `cp -a /etc/hosts /root/etc-hosts.bak.$(date +%s)` first, then append only the lines you measured as reachable, then flush the resolver (`systemd-resolve --flush-caches` or `resolvectl flush-caches`).
+- Wholesale imports have counter-examples: the IP one source pins for `raw.githubusercontent.com` timed out after 25 s on Box A, whose system DNS answered in 0.51 s, while that same IP answered in 0.45 s on Box B, whose system DNS timed out. Measure per domain instead of pasting the whole table.
+- Writing `/etc/hosts` hands the domain-to-IP choice to a third party (TLS still validates the certificate, but the trust surface grows). On intranet or credential-bearing machines prefer SSH or the tarball.
+
 ## Python packages (pip)
 
 Most dependency installs the Manager runs pass `--isolated`, so a user's `pip.conf` cannot change a managed install. The cost is that pip then also ignores `PIP_INDEX_URL`, `PIP_PROXY` and config files, which used to leave official PyPI as the only route. The Manager now resolves the index itself and passes `--index-url` / `--proxy` / `--timeout` explicitly, in this order:

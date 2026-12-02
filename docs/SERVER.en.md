@@ -34,18 +34,38 @@ apt-get install -y build-essential pkg-config curl git \
 
 ### 2. Toolchain for source builds
 
-Node.js 22.13+, pnpm 11 and stable Rust. On restricted networks point all three at a mirror once (see [Mirrors and proxies](MIRRORS.en.md)):
+Node.js 22.13+, pnpm (pinned by `packageManager` in the root `package.json`, currently `pnpm@11.21.0`) and stable Rust. **A bare rental container usually has none of the three**; `npm: command not found` means Node is missing. Do not install Node from apt: Ubuntu 22.04/24.04 ship 12.x / 18.x, below 22.13.
 
 ```bash
 # Rust (measured on the rented box: rsproxy.cn connected in 0.074 s, installed rustc 1.100.1)
 export RUSTUP_DIST_SERVER=https://rsproxy.cn
 export RUSTUP_UPDATE_ROOT=https://rsproxy.cn/rustup
 curl -sSf https://rsproxy.cn/rustup-init.sh | sh -s -- -y --profile minimal
-# pnpm
+source "$HOME/.cargo/env" && rustc -V
+
+# Node.js: unpack the official binary from npmmirror (latest-v22.x carries node-v22.20.0-linux-x64.tar.xz)
+cd /tmp
+ARCH=$(uname -m); case "$ARCH" in x86_64) NA=linux-x64;; aarch64) NA=linux-arm64;; *) echo "unsupported arch: $ARCH"; exit 1;; esac
+curl -fsSLO "https://registry.npmmirror.com/-/binary/node/latest-v22.x/node-v22.20.0-${NA}.tar.xz"
+mkdir -p /usr/local/lib/nodejs
+tar -xJf "node-v22.20.0-${NA}.tar.xz" -C /usr/local/lib/nodejs
+# only extend PATH, never overwrite an existing link; check first: ls -l "$(command -v node)" 2>/dev/null
+printf 'export PATH="/usr/local/lib/nodejs/node-v22.20.0-%s/bin:$PATH"\n' "$NA" > /etc/profile.d/nodejs.sh
+chmod 644 /etc/profile.d/nodejs.sh && source /etc/profile.d/nodejs.sh && node -v
+
+# pnpm (match packageManager, otherwise corepack complains)
 npm config set registry https://registry.npmmirror.com
+npm install -g pnpm@11.21.0 && pnpm -v
+
+# Alternative: the corepack bundled with Node reads packageManager for you
+# export COREPACK_NPM_REGISTRY=https://registry.npmmirror.com
+# corepack enable pnpm && corepack prepare pnpm@11.21.0 --enable && pnpm -v
+
 # the Manager's own pip calls (the Manager runs pip with --isolated, so pip.conf is ignored)
 export STRATA_PIP_MIRROR=aliyun
 ```
+
+**Fetching the source** is where people stall: `git clone https://github.com/…` measured a few tens of KiB/s, even a 90 s timeout, while `codeload.github.com` ran at 12.6 MB/s and `ssh.github.com:443` connected in 0.138 s on the same box. How to tell which case you have, plus three alternate routes, is in [Mirrors and proxies → fetching the source and GitHub acceleration](MIRRORS.en.md#fetching-the-source-and-github-acceleration).
 
 ### 3. GPU driver assumptions
 

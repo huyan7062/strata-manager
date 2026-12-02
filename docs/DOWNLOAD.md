@@ -84,6 +84,8 @@ pnpm desktop
 
 pnpm desktop 启动完整桌面应用和后台。pnpm dev 只运行前端，不能代替安装、进程管理和系统集成。
 
+`git clone` 只有几十 KiB/s 或反复超时的机器（国内租赁主机常见）不要盲目重试：先按 [镜像源与代理 → 取代码与 GitHub 加速](MIRRORS.md#取代码与-github-加速) 判断是 DNS 还是限速，再改用 SSH、`codeload` tarball 或前缀代理。无头服务器部署见[服务器部署](SERVER.md)。
+
 ## 支持范围
 
 - 已发布安装包面向 Windows x64、Linux x64 与 macOS（Apple Silicon）。Mac DMG 已签名并经 Apple 公证；不提供 Intel 包。**不要**假定 DMG 已含可用 Metal 引擎。模型、硬件、图像和 API 能力以 Strata 运行时与具体模型为准。

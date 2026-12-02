@@ -38,18 +38,38 @@ apt-get install -y build-essential pkg-config curl git \
 
 ### 2. 从源码构建时的工具链
 
-需要 Node.js 22.13+、pnpm 11、Rust stable。国内机器建议一次性把三件事都指向镜像（详见 [镜像与代理](MIRRORS.md)）：
+需要 Node.js 22.13+、pnpm（版本按根目录 `package.json` 的 `packageManager` 锁定，当前 `pnpm@11.21.0`）、Rust stable。**裸租赁容器里这三样通常一个都没有**，`npm: command not found` 就是缺 Node；不要用 apt 装 Node，Ubuntu 22.04/24.04 源里是 12.x / 18.x，低于 22.13。
 
 ```bash
 # Rust（本项目在租赁机上实测：rsproxy.cn 建连 0.074 s，装出 rustc 1.100.1）
 export RUSTUP_DIST_SERVER=https://rsproxy.cn
 export RUSTUP_UPDATE_ROOT=https://rsproxy.cn/rustup
 curl -sSf https://rsproxy.cn/rustup-init.sh | sh -s -- -y --profile minimal
-# pnpm
+source "$HOME/.cargo/env" && rustc -V
+
+# Node.js：解 npmmirror 上的官方二进制（实测 latest-v22.x 里有 node-v22.20.0-linux-x64.tar.xz）
+cd /tmp
+ARCH=$(uname -m); case "$ARCH" in x86_64) NA=linux-x64;; aarch64) NA=linux-arm64;; *) echo "架构不支持: $ARCH"; exit 1;; esac
+curl -fsSLO "https://registry.npmmirror.com/-/binary/node/latest-v22.x/node-v22.20.0-${NA}.tar.xz"
+mkdir -p /usr/local/lib/nodejs
+tar -xJf "node-v22.20.0-${NA}.tar.xz" -C /usr/local/lib/nodejs
+# 只加 PATH，不覆盖已有链接；确认没有旧 node 残留：ls -l "$(command -v node)" 2>/dev/null
+printf 'export PATH="/usr/local/lib/nodejs/node-v22.20.0-%s/bin:$PATH"\n' "$NA" > /etc/profile.d/nodejs.sh
+chmod 644 /etc/profile.d/nodejs.sh && source /etc/profile.d/nodejs.sh && node -v
+
+# pnpm（版本对齐 package.json 的 packageManager，否则 corepack 会拦）
 npm config set registry https://registry.npmmirror.com
+npm install -g pnpm@11.21.0 && pnpm -v
+
+# 备选：Node 自带的 corepack 能自动读 packageManager
+# export COREPACK_NPM_REGISTRY=https://registry.npmmirror.com
+# corepack enable pnpm && corepack prepare pnpm@11.21.0 --enable && pnpm -v
+
 # Manager 自身的 pip 调用（Manager 用 --isolated 跑 pip，不读 pip.conf）
 export STRATA_PIP_MIRROR=aliyun
 ```
+
+**取代码**这一步最容易卡：`git clone https://github.com/…` 在租赁机上实测只有几十 KiB/s 甚至 90 s 超时，而同一时刻 `codeload.github.com` 是 12.6 MB/s、`ssh.github.com:443` 建连 0.138 s。判断方法和三条替代通道见 [镜像与代理 → 取代码与 GitHub 加速](MIRRORS.md#取代码与-github-加速)。
 
 ### 3. GPU 驱动假设
 

@@ -84,6 +84,8 @@ pnpm desktop
 
 pnpm desktop starts the complete desktop app and background process. pnpm dev runs the frontend only and does not replace installation, process management or operating-system integration.
 
+Where `git clone` crawls at a few tens of KiB/s or keeps timing out (common on mainland-China rental hosts), do not retry blindly: use [Mirrors and proxies → fetching the source and GitHub acceleration](MIRRORS.en.md#fetching-the-source-and-github-acceleration) to tell DNS from rate limiting, then switch to SSH, the `codeload` tarball or a prefix proxy. Headless servers are covered in [Server deployment](SERVER.en.md).
+
 ## Support scope
 
 - Published installers target Windows x64, Linux x64 and macOS (Apple Silicon). The Mac DMG is signed and notarized by Apple; Intel packages are not built. **Do not** assume the DMG already includes a working Metal engine. Models, hardware, image input and API capabilities depend on the Strata runtime and chosen model.

@@ -24,6 +24,68 @@ Strata Manager 在准备运行环境、安装 Python 依赖和下载模型时会
 
 两轮里所有 pip 镜像都在 0.04–0.33 s 内建连，`huggingface.co` 两轮都不通。所以默认源在这类机器上不可靠，镜像源可靠。**换源不需要改代码，只需要设置环境变量。**
 
+## 取代码与 GitHub 加速
+
+两台租赁 Pod 的实测差别很大（机器 A 就是上节那张表里的机器），先判断自己属于哪一种再动手（2026-12，`curl -w` 与 `git ls-remote`）：
+
+| 目标 | 机器 A（配额 8 核 / 35 GiB） | 机器 B（配额 21 核 / 123 GiB，3× P40） |
+| --- | --- | --- |
+| `git ls-remote https://github.com/…` | 0.97 s 成功 | 90 s 超时 |
+| `curl https://github.com/` | 0.77 s | 三次全部 `Connection timed out`，`connect=0.000`（TCP 建不上） |
+| `curl --resolve github.com:443:<候选 IP>` | 0.76 s，与系统 DNS 无差别 | 建连 0.10 s，但 25 s 只收到 16 KB ≈ 0.65 KiB/s |
+| `codeload.github.com`（tarball） | 12.9 MB/s | 12.6 MB/s |
+| `api.github.com` | 0.32 s | 0.32 s |
+| `objects.githubusercontent.com` | 0.49–0.64 s | 0.60–0.76 s |
+| `github.com:22` / `ssh.github.com:443` | 握手 1.8 s / 1.8 s | 建连 0.273 s / 0.138 s |
+| `https://gh-proxy.org` 前缀浅克隆 | 6.5 s 拿到正确 tip | 6.6 s 拿到正确 tip |
+| `https://ghproxy.net` | 可达但慢，12.48 s | 可达但慢，13.85 s |
+| `https://gitclone.com` | `http=200`（根路径） | `http=502` |
+
+机器 A 属于「间歇拥塞」，换 IP 无意义；机器 B 属于 **`github.com:443` 这一条链路被限速**，而同一台机器上 `codeload`、`api`、`objects`、SSH 全部健康 —— 这种机器的 clone 只有几十 KiB/s，与 DNS 无关。
+
+判断方法（只读，不改任何配置）：
+
+```bash
+python3 -c "import socket;print(sorted({a[4][0] for a in socket.getaddrinfo('github.com',443,proto=socket.IPPROTO_TCP)}))"
+curl -sS -m 20 -o /dev/null -w 'sysdns  HTTP=%{http_code} connect=%{time_connect} total=%{time_total}\n' https://github.com/
+curl -sS -m 20 -o /dev/null -w 'hostsip HTTP=%{http_code} connect=%{time_connect} total=%{time_total}\n' \
+  --resolve github.com:443:CANDIDATE_IP https://github.com/
+```
+
+- `sysdns` 慢、`hostsip` 明显快 → DNS 层问题，hosts 改写才有意义（`fetch-github-hosts` 这类工具做的事就是把 `https://hosts.gitcdn.top/hosts.txt` 写进 `/etc/hosts`）。
+- 两者一样慢或都超时（机器 B 就是这样，钉 IP 后仍 0.65 KiB/s）→ **别改 hosts**，换通道。
+
+三条替代通道（两台机器实测都能在几秒内拿到源码）：
+
+```bash
+# 1) SSH：需要放公钥；机器 B 上 ssh.github.com:443 建连 0.138 s
+ssh-keygen -t ed25519 -f ~/.ssh/github_deploy -N ''
+cat ~/.ssh/github_deploy.pub      # 加到仓库 Settings → Deploy keys
+cat >> ~/.ssh/config <<'EOF'   # 先 cat ~/.ssh/config 确认没有重复的 Host github.com 段
+Host github.com
+  HostName ssh.github.com
+  User git
+  Port 443
+  IdentityFile ~/.ssh/github_deploy
+EOF
+git clone -b BRANCH git@github.com:OWNER/REPO.git
+
+# 2) tarball：最快，但没有 .git，够一次性构建用
+curl -fL -o src.tar.gz https://codeload.github.com/OWNER/REPO/tar.gz/refs/heads/BRANCH
+tar -xzf src.tar.gz
+
+# 3) 第三方前缀代理：有 .git，代码经第三方，取完核对 HEAD
+git clone --depth 1 -b BRANCH https://gh-proxy.org/https://github.com/OWNER/REPO.git
+git -C REPO rev-parse --short HEAD
+```
+
+真要用 hosts 工具，注意三件事：
+
+- 它的安装包同样放在被限速的 GitHub Releases 上；不必装客户端，直接取源即可（`https://hosts.gitcdn.top/hosts.txt` 在两台机器上 0.99 s / 1.27 s 可达）。
+- README 给的一键命令 `sed -i "/# fetch-github-hosts begin/Q" /etc/hosts && curl … >> /etc/hosts` 会在 `begin` 标记处退出，**`begin` 之后的原有内容（包括你自己加的条目）会被丢掉**。先 `cp -a /etc/hosts /root/etc-hosts.bak.$(date +%s)`，再只追加自己实测通的那几行，然后刷新解析缓存（`systemd-resolve --flush-caches` 或 `resolvectl flush-caches`）。
+- 整表导入有反例：某源给 `raw.githubusercontent.com` 钉的 IP 在机器 A 上 25 s 超时，而机器 A 的系统 DNS 只要 0.51 s；同一 IP 在机器 B 上反而 0.45 s 通、机器 B 的系统 DNS 超时。逐域名测，别批量贴。
+- 写 `/etc/hosts` 等于把「域名→IP」的选择权交给第三方源（TLS 仍校验证书，但信任面扩大）。内网机器或存放凭据的机器建议只用 SSH / tarball。
+
 ## Python 依赖（pip）
 
 Manager 多数安装 Python 依赖的调用都带 `--isolated`，目的是不让用户的 `pip.conf` 影响受管安装。代价是 pip 同时忽略 `PIP_INDEX_URL`、`PIP_PROXY` 和配置文件，所以以前只有官方 PyPI 一条路。现在 Manager 自己按下面的优先级解析，并把 `--index-url` / `--proxy` / `--timeout` 显式写进命令行：
