@@ -1599,11 +1599,11 @@ async fn ensure_python_dependencies(
         "install",
         "--disable-pip-version-check",
         "--only-binary=:all:",
-        "-r",
     ])
     // `--isolated` ignores PIP_INDEX_URL: a China-only network needs the resolved mirror here.
     .args(crate::mirror::pip_source().args())
-    .arg(&requirements)
+    // pip binds the token right after `-r` to the requirement path, so this pair stays together.
+    .args(crate::mirror::requirement_file(&requirements))
     .current_dir(root);
     run_owned(
         state,
@@ -2416,6 +2416,12 @@ mod tests {
         assert!(args.contains("pip --isolated install"), "{args}");
         assert!(args.contains("--only-binary=:all:"), "{args}");
         assert!(args.contains("requirements.txt"), "{args}");
+        // pip binds the token right after `-r` to the requirement path, so the index/proxy flags
+        // must sit before the pair; between them pip opens a file literally called `--index-url`.
+        let argv: Vec<&str> = args.split_whitespace().collect();
+        let at = argv.iter().position(|arg| *arg == "-r").expect("pip installs requirements.txt");
+        assert!(argv[at + 1].ends_with("requirements.txt"), "{args}");
+        assert!(argv[..at].contains(&"--index-url"), "{args}");
         assert!(crate::discovery::missing_runtime_modules(&root, &python).is_empty());
         // Already complete: no second pip run.
         fs::remove_file(temp.path().join("installed")).unwrap();

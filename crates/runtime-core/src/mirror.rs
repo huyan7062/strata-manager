@@ -1,10 +1,15 @@
 //! Where the Manager's downloads come from, and how to reach them through a proxy.
 //!
-//! Every Python dependency install in this crate runs `pip` with `--isolated` so a user's global
-//! pip config cannot change what a Strata install pulls in. That safety has a cost: `pip` then
-//! also ignores `PIP_INDEX_URL`, `PIP_PROXY` and `~/.pip/pip.conf`, so a machine that can only
-//! reach PyPI through a mirror had no way to install at all. The six pip call sites in this crate
-//! (installation, runtime upgrade, release-ZIP repair) used to pass `--index-url https://pypi.org/simple`.
+//! Six of the Python dependency installs in this crate (installation, runtime upgrade,
+//! release-ZIP repair) run `pip` with `--isolated` so a user's global pip config cannot change
+//! what a Strata install pulls in. That safety has a cost: `pip` then also ignores
+//! `PIP_INDEX_URL`, `PIP_PROXY` and `~/.pip/pip.conf`, so a machine that can only reach PyPI
+//! through a mirror had no way to install at all. Those sites used to pass
+//! `--index-url https://pypi.org/simple` unconditionally.
+//!
+//! `python_repair` is the exception: its `pip` run is not isolated, so it already honours
+//! `PIP_INDEX_URL` and `pip.conf`, and `STRATA_*` deliberately does not reach it — forcing an
+//! index there would override a config the operator wrote on purpose.
 //!
 //! Measured twice from the headless rental box used for issue #3 (Ubuntu 24.04 pod in mainland
 //! China). First run: `pypi.org` completed TCP in 4.3 s then timed out the request (`curl rc=28`)
@@ -16,7 +21,7 @@
 //! The resolution order is: an explicit `STRATA_*` variable, then the tool's own standard
 //! variable (which `--isolated` would otherwise drop), then the official upstream. Every helper
 //! is pure over a lookup closure so it can be tested without mutating the process environment.
-use std::env;
+use std::{env, path::Path};
 
 /// PyPI index presets, in the order the setup UI should list them.
 ///
@@ -76,15 +81,25 @@ pub fn normalize_proxy(value: &str) -> Option<String> {
     Some(format!("http://{value}"))
 }
 
-/// The proxy to route downloads through, if the operator configured one.
+/// The proxy a `pip` run can actually use.
 ///
 /// `STRATA_PROXY` wins so a proxy for the Manager does not have to be exported into every
-/// service the Manager starts; then the standard variables in the order curl honours them.
-pub fn proxy(get: impl Fn(&str) -> Option<String>) -> Option<String> {
-    ["STRATA_PROXY", "https_proxy", "HTTPS_PROXY", "http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY"]
-        .iter()
-        .find_map(|name| get(name))
+/// service the Manager starts; then the standard variables in the order curl honours them,
+/// skipping `ALL_PROXY`: an isolated pip ships without PySocks, so a SOCKS proxy (which is what
+/// that variable usually holds) aborts the install with "Missing dependencies for SOCKS
+/// support". The Manager's own reqwest downloads do speak SOCKS, so the two lists differ
+/// deliberately. In practice that means give pip an HTTP proxy (`http://127.0.0.1:7897`); a SOCKS
+/// URL only works once `PySocks` is installed in the environment pip is running from.
+pub fn pip_proxy(get: impl Fn(&str) -> Option<String>) -> Option<String> {
+    get("STRATA_PROXY")
         .and_then(|value| normalize_proxy(&value))
+        .or_else(|| {
+            ["https_proxy", "HTTPS_PROXY", "http_proxy", "HTTP_PROXY"]
+                .iter()
+                .find_map(|name| get(name))
+                .and_then(|value| normalize_proxy(&value))
+                .filter(|value| !value.starts_with("socks"))
+        })
 }
 
 /// The PyPI index and proxy a `pip` run should use.
@@ -111,6 +126,12 @@ impl PipSource {
     }
 }
 
+/// `-r <file>` as one unit. pip binds the token immediately after `-r` to the requirement path,
+/// so the index/proxy flags have to be emitted before this pair and never between them.
+pub fn requirement_file(path: &Path) -> [String; 2] {
+    ["-r".to_owned(), path.display().to_string()]
+}
+
 /// Resolve from a lookup closure so tests need no environment.
 ///
 /// `STRATA_PIP_INDEX_URL` (exact URL) beats `STRATA_PIP_MIRROR` (preset or URL) beats
@@ -129,7 +150,7 @@ pub fn pip_source_with(get: impl Fn(&str) -> Option<String>) -> PipSource {
         .filter(|value| (1..=600).contains(value));
     PipSource {
         index_url,
-        proxy: proxy(&get),
+        proxy: pip_proxy(&get),
         timeout,
     }
 }
@@ -138,10 +159,14 @@ pub fn pip_source() -> PipSource {
     pip_source_with(|name| env_text(name))
 }
 
-/// The Hugging Face endpoint to offer when the user picks the mirror source.
+/// The Hugging Face endpoint the Manager reports and offers.
 ///
 /// `STRATA_HF_MIRROR` names a preset or URL; a plain `HF_ENDPOINT` that is already set is used
-/// as-is, so an operator who exported the mirror globally gets it in the UI suggestion too.
+/// as-is. This value is what `support_diagnostics` prints and what the setup UI pre-fills — the
+/// download itself follows `HF_ENDPOINT`, which the runtime's `setup.py` and the generated model
+/// import read directly. A setup task started with explicit options sets or clears `HF_ENDPOINT`
+/// for that process only (see `setup_options::SetupOptions::environment`), so to move model
+/// downloads for every task, export `HF_ENDPOINT` on the background process.
 pub fn hf_endpoint_with(get: impl Fn(&str) -> Option<String>) -> Option<String> {
     get("STRATA_HF_MIRROR")
         .and_then(|name| resolve_preset(&name, HF_PRESETS))
@@ -224,9 +249,13 @@ mod tests {
             ]
         );
         // A scheme-qualified proxy is kept verbatim, and a nonsense timeout is dropped.
+        // A SOCKS variable is not handed to an isolated pip (no PySocks in that venv), while an
+        // explicit STRATA_PROXY is passed through because the operator chose that spelling.
         let socks = pip_source_with(env(&[("ALL_PROXY", "socks5://127.0.0.1:1080"), ("STRATA_PIP_TIMEOUT", "0")]));
-        assert_eq!(socks.proxy.as_deref(), Some("socks5://127.0.0.1:1080"));
+        assert_eq!(socks.proxy, None);
         assert_eq!(socks.timeout, None);
+        let explicit = pip_source_with(env(&[("STRATA_PROXY", "socks5://127.0.0.1:1080")]));
+        assert_eq!(explicit.proxy.as_deref(), Some("socks5://127.0.0.1:1080"));
     }
 
     #[test]
@@ -236,6 +265,17 @@ mod tests {
             ("STRATA_PROXY", "http://127.0.0.1:7897"),
         ]));
         assert_eq!(source.proxy.as_deref(), Some("http://127.0.0.1:7897"));
+    }
+    #[test]
+    fn the_requirement_file_stays_adjacent_to_the_dash_r() {
+        let mut args = pip_source_with(env(&[("STRATA_PIP_MIRROR", "aliyun")])).args();
+        args.extend(requirement_file(Path::new("/runtime/requirements.txt")));
+        let at = args.iter().position(|arg| arg == "-r").expect("-r is present");
+        assert_eq!(
+            args[..at],
+            vec!["--index-url", "https://mirrors.aliyun.com/pypi/simple/"]
+        );
+        assert_eq!(args.get(at + 1).map(String::as_str), Some("/runtime/requirements.txt"));
     }
 
     #[test]

@@ -111,11 +111,11 @@ export DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus
    ```
 2. 把整个目录放到 Strata 的模型/数据目录下（租赁机建议放数据盘，本项目实测 `/data` 独立挂载 60 G）。
 3. 打开「模型 → 我的模型」：已存在的受支持模型会被直接展示，不需要重新下载；检测遗漏时添加 Strata 搜索目录。导入已有模型不要求整套权重的下载空间。
-4. Manager 内的下载也能换源：「模型 → 下载模型」的来源选「镜像」并填 `https://hf-mirror.com`，或选 ModelScope；环境变量侧可用 `STRATA_HF_MIRROR=hf-mirror`。
+4. Manager 内的下载也能换源：「模型 → 下载模型」的来源选「镜像」并填 `https://hf-mirror.com`，或选 ModelScope；要在进程级别全局生效，导出 `HF_ENDPOINT=https://hf-mirror.com`（上游安装器与模型导入脚本读的就是它）。`STRATA_HF_MIRROR` 是 Manager 侧别名，只用于诊断信息一行和界面预填。
 
 ## 镜像与代理
 
-见 [镜像与代理](MIRRORS.md)：pip 索引（`STRATA_PIP_MIRROR` / `STRATA_PIP_INDEX_URL` / `PIP_INDEX_URL`）、超时（`STRATA_PIP_TIMEOUT`）、代理（`STRATA_PROXY`，会显式传给 pip）、模型端点（`STRATA_HF_MIRROR` / `HF_ENDPOINT`）。改动后重启后台进程生效。
+见 [镜像与代理](MIRRORS.md)：pip 索引（`STRATA_PIP_MIRROR` / `STRATA_PIP_INDEX_URL` / `PIP_INDEX_URL`）、超时（`STRATA_PIP_TIMEOUT`）、代理（`STRATA_PROXY`，会显式传给 pip；pip 只认 HTTP(S) 代理）、模型端点（`HF_ENDPOINT` 实际生效，`STRATA_HF_MIRROR` 为 Manager 侧别名）。改动后重启后台进程生效。
 
 ## 环境变量
 
@@ -127,8 +127,9 @@ export DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus
 | `STRATA_MANAGER_TOKEN` | （读文件） | 覆盖 token 文件 |
 | `STRATA_PIP_MIRROR` / `STRATA_PIP_INDEX_URL` | 官方 PyPI | Python 依赖索引 |
 | `STRATA_PIP_TIMEOUT` | pip 默认（15 s） | pip 单次请求超时秒数，取值 1–600 |
-| `STRATA_PROXY` | （无） | pip 调用的代理，显式传给 `pip --proxy`；Manager 的 HTTP 下载读标准 `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY` |
-| `STRATA_HF_MIRROR` / `HF_ENDPOINT` | （无） | 模型下载端点 |
+| `STRATA_PROXY` | （无） | pip 调用的代理，显式传给 `pip --proxy`；pip 只认 HTTP(S) 代理。Manager 的 HTTP 下载读标准 `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY` |
+| `HF_ENDPOINT` | `https://huggingface.co` | 模型下载端点：上游安装器与模型导入脚本读它 |
+| `STRATA_HF_MIRROR` | （无） | Manager 侧端点别名（预设名或完整 URL），只用于诊断信息与界面预填 |
 
 ## API
 
@@ -145,7 +146,7 @@ systemd 里可以直接把镜像写进服务环境：
 ```ini
 [Service]
 Environment=STRATA_PIP_MIRROR=aliyun
-Environment=STRATA_HF_MIRROR=hf-mirror
+Environment=HF_ENDPOINT=https://hf-mirror.com
 ```
 
 ## 参数即时 vs 重启

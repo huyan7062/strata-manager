@@ -2450,11 +2450,11 @@ async fn prepare_python(
         "install",
         "--disable-pip-version-check",
         "--only-binary=:all:",
-        "-r",
     ])
-    // The Manager runs pip isolated from the user's pip config; the mirror has to be explicit.
+    // The Manager runs pip isolated from the user's pip config; the mirror has to be explicit,
+    // and `-r` has to stay glued to its file.
     .args(crate::mirror::pip_source().args())
-    .arg(j.install_dir.join("requirements.txt"))
+    .args(crate::mirror::requirement_file(&j.install_dir.join("requirements.txt")))
     .current_dir(&j.install_dir);
     installation::run_owned(state, &j.task_id, pip, "正在安装此Release的Python依赖").await?;
     // 0.2+ CUDA packages bundle cuBLAS and link cudart statically.
@@ -2531,11 +2531,11 @@ async fn ensure_dependencies(
         "install",
         "--disable-pip-version-check",
         "--only-binary=:all:",
-        "-r",
     ])
-    // `--isolated` drops PIP_INDEX_URL/PIP_PROXY, so the resolved index and proxy go on the command line.
+    // `--isolated` drops PIP_INDEX_URL/PIP_PROXY, so the resolved index and proxy go on the
+    // command line, ahead of `-r` and its file.
     .args(crate::mirror::pip_source().args())
-    .arg(source.join("requirements.txt"))
+    .args(crate::mirror::requirement_file(&source.join("requirements.txt")))
     .current_dir(&j.install_dir);
     installation::run_owned(
         state,

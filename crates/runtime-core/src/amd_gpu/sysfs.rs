@@ -137,7 +137,7 @@ pub(crate) fn read_device(device: &Path) -> Option<AmdGpuSample> {
 /// while only the allocated card has a `/dev/dri/cardN` node. A missing `dri_root` means
 /// "no filtering possible" and keeps every card, which is the bare-metal case.
 pub(crate) fn sample(drm_root: &Path, dri_root: &Path) -> Option<AmdTelemetry> {
-    let allocated = crate::host_limits::dri_card_indices(dri_root);
+    let allocated = crate::host_limits::dri_card_indices(dri_root, drm_root);
     let mut cards: Vec<(u32, PathBuf)> = std::fs::read_dir(drm_root)
         .ok()?
         .flatten()

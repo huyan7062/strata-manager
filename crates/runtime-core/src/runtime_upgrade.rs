@@ -1275,11 +1275,11 @@ async fn prepare_candidate(
         "install",
         "--disable-pip-version-check",
         "--only-binary=:all:",
-        "-r",
     ])
-    // pip runs isolated from the user's config, so the mirror and proxy are passed in.
+    // pip runs isolated from the user's config, so the mirror and proxy are passed in, before
+    // `-r` and its file: pip binds the token right after `-r` to the requirement path.
     .args(crate::mirror::pip_source().args())
-    .arg(root.join("requirements.txt"))
+    .args(crate::mirror::requirement_file(&root.join("requirements.txt")))
     .current_dir(&root);
     installation::run_owned(&state, &journal.task_id, pip, "安装候选 Python 依赖").await?;
     if let Some(cuda) = asset.cuda {

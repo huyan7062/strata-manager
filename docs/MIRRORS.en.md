@@ -26,7 +26,7 @@ Every pip index answered within 0.04–0.33 s in both runs; `huggingface.co` nev
 
 ## Python packages (pip)
 
-Every dependency install the Manager runs passes `--isolated`, so a user's `pip.conf` cannot change a managed install. The cost is that pip then also ignores `PIP_INDEX_URL`, `PIP_PROXY` and config files, which used to leave official PyPI as the only route. The Manager now resolves the index itself and passes `--index-url` / `--proxy` / `--timeout` explicitly, in this order:
+Most dependency installs the Manager runs pass `--isolated`, so a user's `pip.conf` cannot change a managed install. The cost is that pip then also ignores `PIP_INDEX_URL`, `PIP_PROXY` and config files, which used to leave official PyPI as the only route. The Manager now resolves the index itself and passes `--index-url` / `--proxy` / `--timeout` explicitly, in this order:
 
 1. `STRATA_PIP_INDEX_URL` — a full index URL (use this for an internal Nexus/Artifactory).
 2. `STRATA_PIP_MIRROR` — a preset name or a full URL. An unknown name falls back to the official index instead of being handed to pip.
@@ -49,12 +49,14 @@ export STRATA_PIP_TIMEOUT=60      # pip request timeout in seconds (1–600)
 
 `aliyun` and `tuna` are the two verified reachable from the test box; the rest are the usual mainland mirrors and are worth checking yourself.
 
+**Exception:** the Python repair path (`python_repair`) runs pip **without** `--isolated`. It already honours `PIP_INDEX_URL` and `pip.conf`, and `STRATA_*` deliberately does not reach it — forcing an index there would override a config the operator wrote on purpose.
+
 ## Proxy
 
 Any one of these works, highest priority first: `STRATA_PROXY`, `https_proxy` / `HTTPS_PROXY`, `http_proxy` / `HTTP_PROXY`, `all_proxy` / `ALL_PROXY`.
 
 - Accepts `127.0.0.1:7897` (`http://` is added for you) or a qualified `http://…` / `socks5://…`.
-- `STRATA_PROXY` is resolved by the Manager and passed to pip explicitly (`pip --proxy`). The Manager's own HTTP downloads use reqwest, which only reads `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY`, so export those as well if engine-package downloads must go through the proxy.
+- `STRATA_PROXY` is resolved by the Manager and passed to pip explicitly (`pip --proxy`). pip only speaks HTTP(S) proxies, so give it `http://…` or a bare `host:port` (that is what `http://` gets prepended to); a `socks5://…` URL only works once `PySocks` is installed in the environment pip runs from, and the Manager never feeds pip `ALL_PROXY` precisely because that variable usually holds one. The Manager's own HTTP downloads use reqwest, which only reads `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY`, so export those as well if engine-package downloads must go through the proxy.
 - The proxy is used for the Manager's own downloads and pip calls. It is **not injected into the inference service processes**, so local API traffic stays local.
 
 ```bash
@@ -68,7 +70,7 @@ Inside a container `127.0.0.1` is the container itself: point at the host addres
 Model downloads go through the upstream Strata installer, with the source and endpoint passed by the Manager:
 
 - UI: “Models → Download model” offers the source (official / mirror / ModelScope). Choosing “mirror” takes a Hugging Face endpoint such as `https://hf-mirror.com`.
-- Environment: `STRATA_HF_MIRROR=hf-mirror` (preset name or full URL); an existing `HF_ENDPOINT` is shown verbatim in the diagnostics.
+- Environment: export `HF_ENDPOINT=https://hf-mirror.com` on the background process — that is the variable the upstream installer and the model-import Python actually read. `STRATA_HF_MIRROR` (preset name or full URL) is the Manager-side alias behind the diagnostics line and the UI suggestion. A setup task started with explicit Advanced options sets `HF_ENDPOINT` (or clears it, for “official”) for that process only.
 
 ## Pre-download and offline import
 

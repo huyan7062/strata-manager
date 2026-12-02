@@ -107,11 +107,11 @@ By default weights are fetched only after a model is chosen, which frequently ti
    ```
 2. Put the whole directory under the Strata model/data directory. On a rented box, use the data disk (measured: `/data` is a separate 60 G mount).
 3. Open Models → My models: existing supported models are listed directly with no re-download; add a Strata search directory if one is missed. Importing an existing model does not require space for a full download.
-4. Downloads inside the Manager can switch source too: pick “mirror” in Models → Download model and enter `https://hf-mirror.com`, or pick ModelScope; the environment variable equivalent is `STRATA_HF_MIRROR=hf-mirror`.
+4. Downloads inside the Manager can switch source too: pick “mirror” in Models → Download model and enter `https://hf-mirror.com`, or pick ModelScope. For a process-wide default, export `HF_ENDPOINT=https://hf-mirror.com` — that is the variable the upstream installer and the model-import Python read. `STRATA_HF_MIRROR` is the Manager-side alias used for the diagnostics line and the UI pre-fill only.
 
 ## Mirrors and proxies
 
-See [Mirrors and proxies](MIRRORS.en.md): the pip index (`STRATA_PIP_MIRROR` / `STRATA_PIP_INDEX_URL` / `PIP_INDEX_URL`), timeout (`STRATA_PIP_TIMEOUT`), proxy (`STRATA_PROXY`, passed to pip explicitly) and model endpoint (`STRATA_HF_MIRROR` / `HF_ENDPOINT`). Restart the background process for changes to apply.
+See [Mirrors and proxies](MIRRORS.en.md): the pip index (`STRATA_PIP_MIRROR` / `STRATA_PIP_INDEX_URL` / `PIP_INDEX_URL`), timeout (`STRATA_PIP_TIMEOUT`), proxy (`STRATA_PROXY`, passed to pip explicitly; pip only speaks HTTP(S) proxies) and model endpoint (`HF_ENDPOINT` is what the downloads follow, `STRATA_HF_MIRROR` is the Manager-side alias). Restart the background process for changes to apply.
 
 ## Environment
 
@@ -123,8 +123,9 @@ See [Mirrors and proxies](MIRRORS.en.md): the pip index (`STRATA_PIP_MIRROR` / `
 | `STRATA_MANAGER_TOKEN` | (from file) | Override the token file |
 | `STRATA_PIP_MIRROR` / `STRATA_PIP_INDEX_URL` | official PyPI | Python dependency index |
 | `STRATA_PIP_TIMEOUT` | pip's own (15 s) | Per-request pip timeout in seconds, 1–600 |
-| `STRATA_PROXY` | (none) | Proxy for Manager downloads and pip |
-| `STRATA_HF_MIRROR` / `HF_ENDPOINT` | (none) | Model download endpoint |
+| `STRATA_PROXY` | (none) | Proxy for pip calls, passed explicitly as `pip --proxy`; pip only speaks HTTP(S) proxies. The Manager's own downloads read the standard `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY` |
+| `HF_ENDPOINT` | `https://huggingface.co` | Model download endpoint: the upstream installer and model-import Python read it |
+| `STRATA_HF_MIRROR` | (none) | Manager-side endpoint alias (preset name or full URL), used for diagnostics and the UI pre-fill only |
 
 ## API
 
@@ -144,7 +145,7 @@ The unit can carry the mirror settings directly:
 ```ini
 [Service]
 Environment=STRATA_PIP_MIRROR=aliyun
-Environment=STRATA_HF_MIRROR=hf-mirror
+Environment=HF_ENDPOINT=https://hf-mirror.com
 ```
 
 ## Immediate vs restart parameters

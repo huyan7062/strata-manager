@@ -26,7 +26,7 @@ Strata Manager 在准备运行环境、安装 Python 依赖和下载模型时会
 
 ## Python 依赖（pip）
 
-Manager 每次安装 Python 依赖都带 `--isolated`，目的是不让用户的 `pip.conf` 影响受管安装。代价是 pip 同时忽略 `PIP_INDEX_URL`、`PIP_PROXY` 和配置文件，所以以前只有官方 PyPI 一条路。现在 Manager 自己按下面的优先级解析，并把 `--index-url` / `--proxy` / `--timeout` 显式写进命令行：
+Manager 多数安装 Python 依赖的调用都带 `--isolated`，目的是不让用户的 `pip.conf` 影响受管安装。代价是 pip 同时忽略 `PIP_INDEX_URL`、`PIP_PROXY` 和配置文件，所以以前只有官方 PyPI 一条路。现在 Manager 自己按下面的优先级解析，并把 `--index-url` / `--proxy` / `--timeout` 显式写进命令行：
 
 1. `STRATA_PIP_INDEX_URL`：完整的索引 URL（内网 Nexus/Artifactory 用这个）。
 2. `STRATA_PIP_MIRROR`：预设名或完整 URL。预设名不认（拼错）时回退官方源，不会把乱串传给 pip。
@@ -49,12 +49,14 @@ export STRATA_PIP_TIMEOUT=60      # pip 单次请求超时秒数（1–600）
 
 `aliyun` 与 `tuna` 是上表中实测可达的两家；其余按国内常用列出，请自行确认。
 
+**例外：** Python 修复路径（`python_repair`）跑 pip 时**不带** `--isolated`。它本来就会遵守 `PIP_INDEX_URL` 和 `pip.conf`，`STRATA_*` 也不生效——这是有意的：在那儿强行指定索引会覆盖运维自己写好的配置。
+
 ## 代理
 
 设置任一变量即可（优先级从高到低）：`STRATA_PROXY`、`https_proxy` / `HTTPS_PROXY`、`http_proxy` / `HTTP_PROXY`、`all_proxy` / `ALL_PROXY`。
 
 - 写法可以是 `127.0.0.1:7897`（自动补 `http://`），也可以是 `http://…`、`socks5://…`。
-- `STRATA_PROXY` 由 Manager 解析后显式传给 pip（`pip --proxy`）。Manager 自身的 HTTP 下载用 reqwest，它只认 `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY`，要让引擎包下载也走代理，请把这几个标准变量一起设置。
+- `STRATA_PROXY` 由 Manager 解析后显式传给 pip（`pip --proxy`）。pip 只认 HTTP(S) 代理，所以给它 `http://…` 或裸 `host:port`（会自动补 `http://`）；`socks5://…` 只有在使用该 pip 的环境里装了 `PySocks` 才能用，而 Manager 恰恰因为 `ALL_PROXY` 常是 SOCKS 地址而不把 pip 指向它。Manager 自身的 HTTP 下载用 reqwest，它只认 `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY`，要让引擎包下载也走代理，请把这几个标准变量一起设置。
 - 代理只作用于 Manager 自身的下载与 pip 调用，**不会注入推理服务进程的环境**，避免把本机 API 流量转出去。
 
 ```bash
@@ -68,7 +70,7 @@ export STRATA_PROXY=127.0.0.1:7897
 模型下载走上游 Strata 安装器，Manager 传入来源与端点：
 
 - 界面：「模型 → 下载模型」里选择来源（官方 / 镜像 / ModelScope）。选「镜像」时填 Hugging Face 端点，例如 `https://hf-mirror.com`。
-- 环境变量：`STRATA_HF_MIRROR=hf-mirror`（预设名或完整 URL）；已导出的 `HF_ENDPOINT` 会被诊断信息直接显示。
+- 环境变量：在后台进程上导出 `HF_ENDPOINT=https://hf-mirror.com` —— 上游安装器和模型导入脚本真正读的是这个变量。`STRATA_HF_MIRROR`（预设名或完整 URL）是 Manager 侧的别名，用于诊断信息那一行和界面预填。带「高级选项」显式选项的 setup 任务只在该进程里设置（选「官方」时清空）`HF_ENDPOINT`。
 
 ## 预下载与离线导入
 

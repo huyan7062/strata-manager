@@ -129,7 +129,7 @@ fn kfd_gfx(root: &Path) -> Vec<String> {
 fn drm_intel_discrete(root: &Path, dri_root: &Path) -> bool {
     // A container is shown the host's whole /sys/class/drm; a card only counts when this
     // process was also given its /dev/dri/cardN node (see host_limits::dri_card_indices).
-    let allocated = crate::host_limits::dri_card_indices(dri_root);
+    let allocated = crate::host_limits::dri_card_indices(dri_root, root);
     let Ok(cards) = fs::read_dir(root) else {
         return false;
     };
