@@ -71,6 +71,34 @@ export STRATA_PIP_MIRROR=aliyun
 
 因此 `environment_info` 里 `totalMemory` / `availableMemory` 是**配额内**的数字，并额外给出 `memoryQuotaBytes`、`cpuCores`、`cpuVisibleCores`、`container`；显存/内存限制、重启准入检查（`check_restart_ram`）和磁盘规划都用配额值，不会再把 251 GiB 当作可用内存。`nvidia-smi` 探测带 5 秒超时，驱动栈卡死不会挂住面板。诊断文本里会打印“可用核心 / 容器内存配额”，提工单时请带上。
 
+## 无头环境的凭据库（D-Bus / Secret Service）
+
+模型 API Key 等凭据存在系统钥匙环里（`keyring`，Linux 走 D-Bus 上的 `org.freedesktop.secrets`）。裸租赁容器一般既没有 session bus 也没有密钥环服务，这时保存或读取凭据会失败，面板显示：
+
+```text
+凭据库读取失败: Platform secure storage failure: DBus error: Unable to autolaunch a dbus-daemon without a $DISPLAY for X11
+```
+
+硬件识别不受影响，只有凭据落盘这一步需要它。补上服务即可（以下在同一台租赁 Pod 上实测）：
+
+```bash
+apt-get install -y gnome-keyring dbus-x11
+# 临时：先给自己一条 session bus，再在其上起密钥环（空口令）
+dbus-run-session -- bash -c 'printf "\n" | gnome-keyring-daemon --unlock --components=secrets; exec ./strata-manager-server'
+# 长期：把后台进程挂在已有的 session bus 上
+export DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus
+```
+
+效果对照（同一台机器上 `cargo test -p strata-runtime-core` 的两个模块，格式为「通过 / 失败」）：
+
+| 环境 | `tuning::restart::tests` | `idle_model::tests` |
+| --- | --- | --- |
+| 无 session bus | 12 / 20 | 0 / 16 |
+| 只补 session bus（`dbus-run-session`） | 12 / 20 | 0 / 16 |
+| `dbus-run-session` + `gnome-keyring-daemon --unlock` | 24 / 8 | 14 / 2 |
+
+只补总线不装密钥环时，错误会变成 `The name org.freedesktop.secrets was not provided by any .service files`，说明光有总线不够。临时总线上的 gnome-keyring-daemon 偶尔会掉线，个别用例还会看到 `Message recipient disconnected from message bus without replying`；建议在常驻的用户会话里启动密钥环，而不是每次新建一条一次性总线。
+
 ## 预下载模型与离线导入
 
 默认流程是选定模型后才开始拉权重，国内机器经常超时。可以先离线准备：

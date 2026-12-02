@@ -67,6 +67,34 @@ A container or cgroup slice sees the **host's** `/proc/meminfo` and CPU list, bu
 
 So `totalMemory` / `availableMemory` in `environment_info` are the **within-quota** figures, with `memoryQuotaBytes`, `cpuCores`, `cpuVisibleCores` and `container` sent as well; VRAM/RAM limits, the restart admission check (`check_restart_ram`) and disk planning all use the quota, so 251 GiB is never treated as available memory. The `nvidia-smi` probe carries a 5-second timeout, so a wedged driver stack cannot hang the panel. The diagnostics text prints the usable core count and the container memory quota — please include it when reporting an issue.
 
+## The credential store on a headless box (D-Bus / Secret Service)
+
+Model API keys and similar secrets go to the OS keyring (`keyring`; on Linux that means `org.freedesktop.secrets` over D-Bus). A bare rental container usually has neither a session bus nor a secret service, so saving or reading a credential fails and the panel shows:
+
+```text
+凭据库读取失败: Platform secure storage failure: DBus error: Unable to autolaunch a dbus-daemon without a $DISPLAY for X11
+```
+
+Hardware detection is unaffected — only the credential write needs it. Install the service and it works (measured on the same rented pod):
+
+```bash
+apt-get install -y gnome-keyring dbus-x11
+# Throwaway session: create a session bus, then start the keyring on it (empty password)
+dbus-run-session -- bash -c 'printf "\n" | gnome-keyring-daemon --unlock --components=secrets; exec ./strata-manager-server'
+# Permanent: point the background process at an existing session bus
+export DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus
+```
+
+Measured effect (`cargo test -p strata-runtime-core`, two modules on that box, shown as “passed / failed”):
+
+| Environment | `tuning::restart::tests` | `idle_model::tests` |
+| --- | --- | --- |
+| No session bus | 12 / 20 | 0 / 16 |
+| Session bus only (`dbus-run-session`) | 12 / 20 | 0 / 16 |
+| `dbus-run-session` + `gnome-keyring-daemon --unlock` | 24 / 8 | 14 / 2 |
+
+With a bus but no secret service the error changes to `The name org.freedesktop.secrets was not provided by any .service files`, so a bus alone is not enough. A keyring daemon started on a throwaway bus occasionally drops out, and individual cases then report `Message recipient disconnected from message bus without replying`; prefer starting the keyring in a persistent user session rather than creating a one-off bus each time.
+
 ## Pre-downloading models and offline import
 
 By default weights are fetched only after a model is chosen, which frequently times out on restricted networks. Prepare them offline instead:
