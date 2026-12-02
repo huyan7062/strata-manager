@@ -509,11 +509,20 @@ mod tests {
     #[test]
     fn the_binding_limit_is_the_one_named_as_source() {
         // The test box: 8 cores of a 64-core host through `cpu.max`, every core allowed.
-        assert_eq!(binding_source(8, 64, Some(8), Some(64), "cgroup-v2"), "cgroup-v2");
+        assert_eq!(
+            binding_source(8, 64, Some(8), Some(64), "cgroup-v2"),
+            "cgroup-v2"
+        );
         // A cpuset of four under a looser bandwidth quota: the cpuset binds.
-        assert_eq!(binding_source(4, 64, Some(8), Some(4), "cgroup-v2"), "cpuset");
+        assert_eq!(
+            binding_source(4, 64, Some(8), Some(4), "cgroup-v2"),
+            "cpuset"
+        );
         // A fractional 7.5-core quota (floored to 7) tighter than the cpuset: the quota binds.
-        assert_eq!(binding_source(7, 64, Some(7), Some(64), "cgroup-v1"), "cgroup-v1");
+        assert_eq!(
+            binding_source(7, 64, Some(7), Some(64), "cgroup-v1"),
+            "cgroup-v1"
+        );
         // A cpuset with no bandwidth quota at all.
         assert_eq!(binding_source(4, 64, None, Some(4), "os"), "cpuset");
         // Nothing clamped the visible count.
