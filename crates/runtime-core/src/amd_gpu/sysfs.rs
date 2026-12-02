@@ -286,6 +286,7 @@ mod tests {
         assert!(sample(dir.path(), &dir.path().join("no-dri")).is_none());
         assert!(sample(&dir.path().join("missing"), &dir.path().join("no-dri")).is_none());
     }
+
     #[test]
     fn a_container_skips_the_host_cards_it_was_never_given() {
         let dir = tempfile::tempdir().unwrap();
@@ -298,8 +299,10 @@ mod tests {
         fs::create_dir_all(&dri).unwrap();
         fs::write(dri.join("card1"), "").unwrap();
         fs::write(dri.join("renderD128"), "").unwrap();
-        let t = sample(dir.path(), &dir.path().join("dev")).unwrap();
+        write(dir.path(), &[("card1/device/gpu_busy_percent", "12\n")]);
+        let t = sample(dir.path(), &dri).unwrap();
         assert_eq!(t.gpus.len(), 1, "only card1 was allocated to this container");
+        assert_eq!(t.gpus[0].util, Some(12.0), "the kept card is the allocated one");
     }
 
     #[test]
