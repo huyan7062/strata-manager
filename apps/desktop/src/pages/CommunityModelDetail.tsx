@@ -76,10 +76,10 @@ export function CommunityModelDetail({ model, platform, hardware, machineMemoryG
     <MemoryNote estimate={estimate} memoryGB={machineMemoryGB} copy={copy}/>
     <p className="cat-note">{basisText(estimate, copy)}</p><p className="cat-note">{copy.estimateMethod}</p>
     {availability.downloadable && <div className="cat-preset">
-      <div className="model-download-context-presets" role="group" aria-label={text('常用上下文', 'Common contexts')}>{CONTEXTS.map(value => <button key={value} type="button" className={context === value ? 'is-selected' : undefined} aria-pressed={context === value} onClick={() => setContext(value)}>{core.formatContextTokens(value, language)}{core.isExtendedContext(value) && <small>{text('实验性', 'exp.')}</small>}</button>)}</div>
+      <div className="model-download-context-presets" role="group" aria-label={text('常用上下文', 'Common contexts')}>{CONTEXTS.map(value => <button key={value} type="button" className={context === value ? 'is-selected' : undefined} aria-pressed={context === value} disabled={submitting} onClick={() => setContext(value)}>{core.formatContextTokens(value, language)}{core.isExtendedContext(value) && <small>{text('实验性', 'exp.')}</small>}</button>)}</div>
       <label><span>{text('上下文长度', 'Context length')}</span><NumberField aria-label={text('上下文长度', 'Context length')} min={512} max={1048576} step={512} value={context} disabled={submitting} onChange={event => setContext(Number(event.target.value))}/></label>
       {!contextValid && <p role="alert" className="model-download-error">{text('上下文需为 512–1,048,576 的整数。', 'Context must be an integer between 512 and 1,048,576.')}</p>}
-      {contextValid && <ContextExtensionNotice mode="setup" language={language} context={context} kv={context <= 8192 ? 'fp16' : 'int8'}/>}
+      {contextValid && <ContextExtensionNotice mode="setup" language={language} context={context}/>}
       {model.images && <label className="cat-images"><span>{text('图像支持', 'Images')}</span><Toggle ariaLabel={text('图像支持', 'Images')} checked={images && imagesAllowed} disabled={!imagesAllowed} onCheckedChange={setImages}/></label>}
       {model.images && !imagesAllowed && <p className="cat-note" data-testid="community-no-vision">{core.engineVisionTextOnly(language)}</p>}
     </div>}
@@ -87,7 +87,7 @@ export function CommunityModelDetail({ model, platform, hardware, machineMemoryG
     <CommunityRisks model={model} copy={copy}/>
     {model.kind === 'control-vector' && <p className="cat-note">{copy.controlVectorNote}</p>}
     {model.images && availability.downloadable && <p className="cat-note">{copy.projectorNote}</p>}
-  </div><footer className="model-download-submit"><div><span>{text('已选择', 'Selected')}: <strong>{chosen} · {core.formatContextTokens(context, language)}</strong></span>
+  </div><footer className="model-download-submit"><div><span>{text('已选择', 'Selected')}: <strong>{chosen} · {contextValid ? core.formatContextTokens(context, language) : '—'}</strong></span>
     {entryBlock.reason === 'orcaImport' && platform !== 'macos'
       ? <button type="button" className="primary" onClick={onOpenOrca}>{copy.orcaOpen}</button>
       : !availability.downloadable
