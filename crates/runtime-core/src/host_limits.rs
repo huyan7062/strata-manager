@@ -154,7 +154,7 @@ fn cgroup_lines(proc_file: &Path) -> Vec<(String, String)> {
     text.lines()
         .filter_map(|line| {
             let mut parts = line.splitn(3, ':');
-            let (_hierarchy, controllers, path) = (parts.next()?, parts.next()?, parts.next()?)?;
+            let (_hierarchy, controllers, path) = (parts.next()?, parts.next()?, parts.next()?);
             Some((
                 controllers.trim().to_owned(),
                 path.trim_start_matches('/').to_owned(),
