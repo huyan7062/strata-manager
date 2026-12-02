@@ -2419,7 +2419,10 @@ mod tests {
         // pip binds the token right after `-r` to the requirement path, so the index/proxy flags
         // must sit before the pair; between them pip opens a file literally called `--index-url`.
         let argv: Vec<&str> = args.split_whitespace().collect();
-        let at = argv.iter().position(|arg| *arg == "-r").expect("pip installs requirements.txt");
+        let at = argv
+            .iter()
+            .position(|arg| *arg == "-r")
+            .expect("pip installs requirements.txt");
         assert!(argv[at + 1].ends_with("requirements.txt"), "{args}");
         assert!(argv[..at].contains(&"--index-url"), "{args}");
         assert!(crate::discovery::missing_runtime_modules(&root, &python).is_empty());

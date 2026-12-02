@@ -144,7 +144,10 @@ pub(crate) fn sample(drm_root: &Path, dri_root: &Path) -> Option<AmdTelemetry> {
         .filter_map(|entry| {
             let name = entry.file_name().into_string().ok()?;
             let index = name.strip_prefix("card")?.parse::<u32>().ok()?;
-            if allocated.as_ref().is_some_and(|cards| !cards.contains(&index)) {
+            if allocated
+                .as_ref()
+                .is_some_and(|cards| !cards.contains(&index))
+            {
                 return None;
             }
             Some((index, entry.path().join("device")))
@@ -301,8 +304,16 @@ mod tests {
         fs::write(dri.join("renderD128"), "").unwrap();
         write(dir.path(), &[("card1/device/gpu_busy_percent", "12\n")]);
         let t = sample(dir.path(), &dri).unwrap();
-        assert_eq!(t.gpus.len(), 1, "only card1 was allocated to this container");
-        assert_eq!(t.gpus[0].util, Some(12.0), "the kept card is the allocated one");
+        assert_eq!(
+            t.gpus.len(),
+            1,
+            "only card1 was allocated to this container"
+        );
+        assert_eq!(
+            t.gpus[0].util,
+            Some(12.0),
+            "the kept card is the allocated one"
+        );
     }
 
     #[test]

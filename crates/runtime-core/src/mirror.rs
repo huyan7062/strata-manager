@@ -31,7 +31,10 @@ pub const PYPI_PRESETS: &[(&str, &str)] = &[
     ("official", "https://pypi.org/simple"),
     ("aliyun", "https://mirrors.aliyun.com/pypi/simple/"),
     ("tuna", "https://pypi.tuna.tsinghua.edu.cn/simple/"),
-    ("huawei", "https://mirrors.huaweicloud.com/repository/pypi/simple/"),
+    (
+        "huawei",
+        "https://mirrors.huaweicloud.com/repository/pypi/simple/",
+    ),
     ("tencent", "https://mirrors.cloud.tencent.com/pypi/simple"),
     ("ustc", "https://pypi.mirrors.ustc.edu.cn/simple/"),
 ];
@@ -177,7 +180,6 @@ pub fn hf_endpoint() -> Option<String> {
     hf_endpoint_with(|name| env_text(name))
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -197,12 +199,18 @@ mod tests {
         assert_eq!(source.index_url, PYPI_OFFICIAL);
         assert_eq!(source.proxy, None);
         assert_eq!(source.timeout, None);
-        assert_eq!(source.args(), vec!["--index-url", "https://pypi.org/simple"]);
+        assert_eq!(
+            source.args(),
+            vec!["--index-url", "https://pypi.org/simple"]
+        );
     }
 
     #[test]
     fn the_isolated_pip_call_still_honours_pip_index_url() {
-        let source = pip_source_with(env(&[("PIP_INDEX_URL", "https://mirrors.aliyun.com/pypi/simple/")]));
+        let source = pip_source_with(env(&[(
+            "PIP_INDEX_URL",
+            "https://mirrors.aliyun.com/pypi/simple/",
+        )]));
         assert_eq!(source.index_url, "https://mirrors.aliyun.com/pypi/simple/");
     }
 
@@ -234,7 +242,10 @@ mod tests {
 
     #[test]
     fn a_bare_proxy_host_gets_a_scheme_and_reaches_every_download_flag() {
-        let source = pip_source_with(env(&[("STRATA_PROXY", "127.0.0.1:7897"), ("STRATA_PIP_TIMEOUT", "60")]));
+        let source = pip_source_with(env(&[
+            ("STRATA_PROXY", "127.0.0.1:7897"),
+            ("STRATA_PIP_TIMEOUT", "60"),
+        ]));
         assert_eq!(source.proxy.as_deref(), Some("http://127.0.0.1:7897"));
         assert_eq!(source.timeout, Some(60));
         assert_eq!(
@@ -251,7 +262,10 @@ mod tests {
         // A scheme-qualified proxy is kept verbatim, and a nonsense timeout is dropped.
         // A SOCKS variable is not handed to an isolated pip (no PySocks in that venv), while an
         // explicit STRATA_PROXY is passed through because the operator chose that spelling.
-        let socks = pip_source_with(env(&[("ALL_PROXY", "socks5://127.0.0.1:1080"), ("STRATA_PIP_TIMEOUT", "0")]));
+        let socks = pip_source_with(env(&[
+            ("ALL_PROXY", "socks5://127.0.0.1:1080"),
+            ("STRATA_PIP_TIMEOUT", "0"),
+        ]));
         assert_eq!(socks.proxy, None);
         assert_eq!(socks.timeout, None);
         let explicit = pip_source_with(env(&[("STRATA_PROXY", "socks5://127.0.0.1:1080")]));
@@ -270,12 +284,18 @@ mod tests {
     fn the_requirement_file_stays_adjacent_to_the_dash_r() {
         let mut args = pip_source_with(env(&[("STRATA_PIP_MIRROR", "aliyun")])).args();
         args.extend(requirement_file(Path::new("/runtime/requirements.txt")));
-        let at = args.iter().position(|arg| arg == "-r").expect("-r is present");
+        let at = args
+            .iter()
+            .position(|arg| arg == "-r")
+            .expect("-r is present");
         assert_eq!(
             args[..at],
             vec!["--index-url", "https://mirrors.aliyun.com/pypi/simple/"]
         );
-        assert_eq!(args.get(at + 1).map(String::as_str), Some("/runtime/requirements.txt"));
+        assert_eq!(
+            args.get(at + 1).map(String::as_str),
+            Some("/runtime/requirements.txt")
+        );
     }
 
     #[test]

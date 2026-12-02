@@ -64,7 +64,9 @@ pub fn support_diagnostics_text(
         lines.push(format!("模型源 / Hugging Face endpoint: {endpoint}"));
     }
     if env.gpus.is_empty() {
-        lines.push("GPU: （未检测到可用 GPU；无头环境需要驱动栈、/dev/nvidia* 节点或 nvidia-smi）".into());
+        lines.push(
+            "GPU: （未检测到可用 GPU；无头环境需要驱动栈、/dev/nvidia* 节点或 nvidia-smi）".into(),
+        );
     } else if !env.gpu_details.is_empty() {
         for (index, gpu) in env.gpu_details.iter().enumerate() {
             lines.push(format!(

@@ -13,7 +13,11 @@
 //!
 //! Every probe here is read-only. A missing or unreadable file leaves the field `None` and the
 //! caller keeps the OS figure; nothing in this module can fail.
-use std::{collections::HashSet, fs, path::{Path, PathBuf}};
+use std::{
+    collections::HashSet,
+    fs,
+    path::{Path, PathBuf},
+};
 
 pub const CGROUP_ROOT: &str = "/sys/fs/cgroup";
 pub const DEV_ROOT: &str = "/dev";
@@ -128,7 +132,11 @@ pub fn clamp_memory(
         return (os_total, os_available, None);
     };
     let used = current.unwrap_or(0).min(limit);
-    (limit, limit.saturating_sub(used).min(os_available), Some(limit))
+    (
+        limit,
+        limit.saturating_sub(used).min(os_available),
+        Some(limit),
+    )
 }
 
 /// The cores a cgroup may actually run on: the smaller of the CPU list and the bandwidth quota.
@@ -221,14 +229,17 @@ fn memory_quota_in(root: &Path, proc_file: &Path) -> Option<(u64, Option<u64>, &
     let mut best: Option<(u64, Option<u64>, &'static str)> = None;
     for dir in unified_dirs(root, proc_file) {
         let current = read_trimmed(&dir.join("memory.current")).and_then(|text| text.parse().ok());
-        if let Some(limit) = read_trimmed(&dir.join("memory.max")).and_then(|text| parse_byte_limit(&text)) {
+        if let Some(limit) =
+            read_trimmed(&dir.join("memory.max")).and_then(|text| parse_byte_limit(&text))
+        {
             if best.as_ref().is_none_or(|(best, _, _)| limit < *best) {
                 best = Some((limit, current, "cgroup-v2"));
             }
         }
     }
     for dir in v1_dirs(root, "memory", proc_file) {
-        let current = read_trimmed(&dir.join("memory.usage_in_bytes")).and_then(|text| text.parse().ok());
+        let current =
+            read_trimmed(&dir.join("memory.usage_in_bytes")).and_then(|text| text.parse().ok());
         if let Some(limit) = read_trimmed(&dir.join("memory.limit_in_bytes"))
             .and_then(|text| parse_byte_limit(&text))
         {
@@ -247,7 +258,9 @@ fn cpu_quota_cores(root: &Path) -> Option<(f64, &'static str)> {
 fn cpu_quota_cores_in(root: &Path, proc_file: &Path) -> Option<(f64, &'static str)> {
     let mut best: Option<(f64, &'static str)> = None;
     for dir in unified_dirs(root, proc_file) {
-        if let Some(cores) = read_trimmed(&dir.join("cpu.max")).and_then(|text| parse_cpu_max(&text)) {
+        if let Some(cores) =
+            read_trimmed(&dir.join("cpu.max")).and_then(|text| parse_cpu_max(&text))
+        {
             if best.as_ref().is_none_or(|(best, _)| cores < *best) {
                 best = Some((cores, "cgroup-v2"));
             }
@@ -281,7 +294,9 @@ fn cpuset_cores_in(root: &Path, proc_file: &Path) -> Option<usize> {
         .or_else(|| {
             v1_dirs(root, "cpuset", proc_file)
                 .into_iter()
-                .find_map(|dir| read_trimmed(&dir.join("cpuset.cpus")).and_then(|text| parse_cpu_list(&text)))
+                .find_map(|dir| {
+                    read_trimmed(&dir.join("cpuset.cpus")).and_then(|text| parse_cpu_list(&text))
+                })
         })
 }
 
@@ -341,7 +356,8 @@ pub fn container_detected() -> bool {
             return true;
         }
     }
-    memory_quota(Path::new(CGROUP_ROOT)).is_some() || cpu_quota_cores(Path::new(CGROUP_ROOT)).is_some()
+    memory_quota(Path::new(CGROUP_ROOT)).is_some()
+        || cpu_quota_cores(Path::new(CGROUP_ROOT)).is_some()
 }
 
 /// The DRM card numbers the runtime actually handed this container. `dri_root` is `/dev/dri` and
@@ -354,9 +370,15 @@ pub fn dri_card_indices(dri_root: &Path, drm_root: &Path) -> Option<HashSet<u32>
     let mut cards = HashSet::new();
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().to_string();
-        if let Some(index) = name.strip_prefix("card").and_then(|rest| rest.parse::<u32>().ok()) {
+        if let Some(index) = name
+            .strip_prefix("card")
+            .and_then(|rest| rest.parse::<u32>().ok())
+        {
             cards.insert(index);
-        } else if let Some(minor) = name.strip_prefix("renderD").and_then(|rest| rest.parse::<u32>().ok()) {
+        } else if let Some(minor) = name
+            .strip_prefix("renderD")
+            .and_then(|rest| rest.parse::<u32>().ok())
+        {
             if let Some(card) = card_of_render_node(drm_root, minor) {
                 cards.insert(card);
             }
@@ -421,12 +443,15 @@ pub fn nvidia_proc_gpus(proc_root: &Path, dev_root: &Path) -> Vec<(u32, String)>
     };
     let mut gpus = Vec::new();
     for entry in entries.flatten().take(64) {
-        let Some((minor, model)) =
-            parse_nvidia_information(&fs::read_to_string(entry.path().join("information")).unwrap_or_default())
-        else {
+        let Some((minor, model)) = parse_nvidia_information(
+            &fs::read_to_string(entry.path().join("information")).unwrap_or_default(),
+        ) else {
             continue;
         };
-        if minors.as_ref().is_some_and(|minors| !minors.contains(&minor)) {
+        if minors
+            .as_ref()
+            .is_some_and(|minors| !minors.contains(&minor))
+        {
             continue;
         }
         gpus.push((minor, model));
@@ -477,7 +502,10 @@ mod tests {
         assert_eq!(free, quota - 9_761_116_160);
         assert_eq!(capped, Some(quota));
         // No quota, or a quota above the machine, keeps the OS figures.
-        assert_eq!(clamp_memory(host, available, None, None), (host, available, None));
+        assert_eq!(
+            clamp_memory(host, available, None, None),
+            (host, available, None)
+        );
         assert_eq!(
             clamp_memory(host, available, Some(host + 1), None),
             (host, available, None)
@@ -501,10 +529,12 @@ mod tests {
         assert_eq!(limit, 37_580_963_840);
         assert_eq!(current, Some(9_761_116_160));
         assert_eq!(source, "cgroup-v2");
-        assert_eq!(cpu_quota_cores(temp.path()).map(|(cores, _)| cores), Some(8.0));
+        assert_eq!(
+            cpu_quota_cores(temp.path()).map(|(cores, _)| cores),
+            Some(8.0)
+        );
         assert_eq!(cpuset_cores(temp.path()), Some(64));
     }
-
 
     #[test]
     fn v1_layout_is_recognised() {
@@ -517,8 +547,14 @@ mod tests {
         fs::write(temp.path().join("cpu/cpu.cfs_quota_us"), "800000\n").unwrap();
         fs::write(temp.path().join("cpu/cpu.cfs_period_us"), "100000\n").unwrap();
         let (limit, current, source) = memory_quota(temp.path()).unwrap();
-        assert_eq!((limit, current, source), (37_580_963_840, Some(1_048_576), "cgroup-v1"));
-        assert_eq!(cpu_quota_cores(temp.path()).map(|(cores, _)| cores), Some(8.0));
+        assert_eq!(
+            (limit, current, source),
+            (37_580_963_840, Some(1_048_576), "cgroup-v1")
+        );
+        assert_eq!(
+            cpu_quota_cores(temp.path()).map(|(cores, _)| cores),
+            Some(8.0)
+        );
     }
 
     /// The v1 files of a container live under the path recorded in its cgroup file, and in a
@@ -544,14 +580,30 @@ mod tests {
         let pod = temp.path().join("memory/kubepods/burstable/pod0e3d");
         fs::write(pod.join("memory.limit_in_bytes"), "37580963840\n").unwrap();
         fs::write(pod.join("memory.usage_in_bytes"), "1048576\n").unwrap();
-        fs::write(temp.path().join("memory").join(leaf).join("memory.limit_in_bytes"), "-1\n").unwrap();
+        fs::write(
+            temp.path()
+                .join("memory")
+                .join(leaf)
+                .join("memory.limit_in_bytes"),
+            "-1\n",
+        )
+        .unwrap();
         let cpu_pod = temp.path().join("cpu/kubepods/burstable/pod0e3d");
         fs::write(cpu_pod.join("cpu.cfs_quota_us"), "800000\n").unwrap();
         fs::write(cpu_pod.join("cpu.cfs_period_us"), "100000\n").unwrap();
-        fs::write(temp.path().join("cpu").join(leaf).join("cpu.cfs_quota_us"), "-1\n").unwrap();
-        fs::write(temp.path().join("cpu").join(leaf).join("cpu.cfs_period_us"), "100000\n").unwrap();
         fs::write(
-            temp.path().join("cpuset/kubepods/burstable/pod0e3d/cpuset.cpus"),
+            temp.path().join("cpu").join(leaf).join("cpu.cfs_quota_us"),
+            "-1\n",
+        )
+        .unwrap();
+        fs::write(
+            temp.path().join("cpu").join(leaf).join("cpu.cfs_period_us"),
+            "100000\n",
+        )
+        .unwrap();
+        fs::write(
+            temp.path()
+                .join("cpuset/kubepods/burstable/pod0e3d/cpuset.cpus"),
             "0-7\n",
         )
         .unwrap();
@@ -609,8 +661,14 @@ mod tests {
         // DRM nodes follow the same rule.
         let drm_root = temp.path().join("sys/class/drm");
         fs::write(dev_root.join("card1"), "").unwrap();
-        assert_eq!(dri_card_indices(&dev_root, &drm_root), Some([1].into_iter().collect()));
-        assert_eq!(dri_card_indices(&temp.path().join("missing"), &drm_root), None);
+        assert_eq!(
+            dri_card_indices(&dev_root, &drm_root),
+            Some([1].into_iter().collect())
+        );
+        assert_eq!(
+            dri_card_indices(&temp.path().join("missing"), &drm_root),
+            None
+        );
     }
 
     /// A compute container is often handed only the render node. `/sys/class/drm/renderD128` is a
@@ -625,9 +683,15 @@ mod tests {
         fs::create_dir_all(drm_root.join("card1")).unwrap();
         std::os::unix::fs::symlink("../card1/renderD128", drm_root.join("renderD128")).unwrap();
         fs::write(dev_root.join("renderD128"), "").unwrap();
-        assert_eq!(dri_card_indices(&dev_root, &drm_root), Some([1].into_iter().collect()));
+        assert_eq!(
+            dri_card_indices(&dev_root, &drm_root),
+            Some([1].into_iter().collect())
+        );
         // A /dev with no drm sysfs to map against: no card can be named, so nothing is claimed.
-        assert_eq!(dri_card_indices(&dev_root, &temp.path().join("missing")), None);
+        assert_eq!(
+            dri_card_indices(&dev_root, &temp.path().join("missing")),
+            None
+        );
     }
 
     #[test]
