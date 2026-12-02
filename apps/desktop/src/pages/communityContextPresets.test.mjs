@@ -14,18 +14,17 @@ import ts from 'typescript';
 const numbersOf = (file, name) => {
   const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.ES2022, true);
   const found = [];
-  // only the module-level declaration counts: an array of the same name inside a function must not be summed in
+  // only module-level declarations count: an array of the same name inside a function must not be picked up
   for (const statement of source.statements) {
     if (!ts.isVariableStatement(statement)) continue;
     for (const declaration of statement.declarationList.declarations) {
       if (declaration.name.getText() !== name || !declaration.initializer || !ts.isArrayLiteralExpression(declaration.initializer)) continue;
-      for (const item of declaration.initializer.elements) {
-        if (ts.isNumericLiteral(item)) found.push(Number(item.getText()));
-      }
+      const items = declaration.initializer.elements.filter(ts.isNumericLiteral).map(item => Number(item.getText()));
+      if (items.length) found.push(items);
     }
   }
   assert.equal(found.length, 1, `expected exactly one numeric ${name} array in ${file}, found ${found.length}`);
-  return found;
+  return found[0];
 };
 
 const here = fileURLToPath(new URL('./', import.meta.url));
