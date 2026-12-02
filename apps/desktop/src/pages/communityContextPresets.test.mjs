@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
 /**
@@ -26,8 +27,9 @@ const numbersOf = (file, name) => {
   return found;
 };
 
-const official = numbersOf(new URL('./ModelDownloadPage.tsx', import.meta.url).pathname.slice(1), 'DOWNLOAD_CONTEXT_PRESETS');
-const community = numbersOf(new URL('./CommunityModelDetail.tsx', import.meta.url).pathname.slice(1), 'CONTEXTS');
+const here = fileURLToPath(new URL('./', import.meta.url));
+const official = numbersOf(`${here}ModelDownloadPage.tsx`, 'DOWNLOAD_CONTEXT_PRESETS');
+const community = numbersOf(`${here}CommunityModelDetail.tsx`, 'CONTEXTS');
 
 test('the community page offers the same context presets as the official page', () => {
   assert.deepEqual(community, official);
@@ -35,7 +37,7 @@ test('the community page offers the same context presets as the official page', 
 
 test('the community presets still cover the trained window and the RoPE-extended sizes', () => {
   assert.deepEqual(community, [32768, 131072, 262144, 393216, 524288, 1048576]);
-  const communitySource = readFileSync(new URL('./CommunityModelDetail.tsx', import.meta.url), 'utf8');
+  const communitySource = readFileSync(`${here}CommunityModelDetail.tsx`, 'utf8');
   // past 262,144 setup scales RoPE instead of staying in spec, so the page has to say so and keep the field open
   assert.match(communitySource, /isExtendedContext/);
   assert.match(communitySource, /实验性/);
